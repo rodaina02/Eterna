@@ -1,0 +1,45 @@
+# Version control and IDE metadata
+.git/
+.github/
+.vscode/
+.vs/
+.idea/
+**/*.swp
+**/*.user
+**/*.suo
+**/*.userosscache
+**/*.sln.docstates
+
+# Build, publish, and local verification outputs
+**/bin/
+**/obj/
+artifacts/
+publish/
+.verify/
+tmp-qa-*/
+tmp-qa-*.json
+tmp-qa-shots/
+
+# Documentation and raw design/brand source packs (runtime assets live in src/Eterna.Web/wwwroot)
+docs/
+Clients/
+Resources/
+Eterna-Phase-5.2-Asset-Pack/
+
+# Local compose and test projects (not needed to publish Eterna.Web)
+docker-compose.yml
+tests/
+
+# Local secrets and environment files (recursive across the entire build context)
+**/appsettings.*.local.json
+**/secrets.json
+**/*.pfx
+**/.env
+**/.env.*
+
+# Logs and OS files
+**/*.log
+logs/
+**/Thumbs.db
+**/Desktop.ini
+**/.DS_Store

@@ -79,6 +79,12 @@ public static class RateLimitingExtensions
 
     private static string PartitionKey(HttpContext context)
     {
-        return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var remoteIp = context.Connection.RemoteIpAddress;
+        if (remoteIp is null)
+        {
+            return "unknown";
+        }
+
+        return ReverseProxyExtensions.NormalizeIpAddress(remoteIp).ToString();
     }
 }

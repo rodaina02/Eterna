@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Eterna.Web.Pages;
 
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 [IgnoreAntiforgeryToken]
+[DisableRateLimiting]
 public sealed class ErrorModel : PageModel
 {
     public void OnGet()
@@ -16,5 +18,10 @@ public sealed class ErrorModel : PageModel
         ViewData["HeaderTheme"] = "paper";
         ViewData["BodyTheme"] = "paper";
         ViewData["MainClass"] = "site-main--inner";
+    }
+
+    public void OnPost()
+    {
+        OnGet();
     }
 }
