@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Eterna.Web.Pages;
 
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 [IgnoreAntiforgeryToken]
+[DisableRateLimiting]
 public sealed class StatusCodeModel : PageModel
 {
     public int Code { get; private set; } = 404;
@@ -29,5 +31,10 @@ public sealed class StatusCodeModel : PageModel
         ViewData["HeaderTheme"] = "paper";
         ViewData["BodyTheme"] = "paper";
         ViewData["MainClass"] = "site-main--inner";
+    }
+
+    public void OnPost([FromQuery] int code = 404)
+    {
+        OnGet(code);
     }
 }

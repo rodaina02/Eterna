@@ -13,6 +13,8 @@ obj/
 appsettings.*.local.json
 *.pfx
 secrets.json
+.env
+.env.*
 
 ## Logs
 *.log
