@@ -19,7 +19,6 @@ jobs:
       IMAGE_TAG: eterna-docker-verification:run-${{ github.run_id }}-${{ github.run_attempt }}
       AUDIT_IMAGE_TAG: eterna-dockerignore-audit:run-${{ github.run_id }}-${{ github.run_attempt }}
       CONTAINER_NAME: eterna-verify-${{ github.run_id }}-${{ github.run_attempt }}
-      HEALTH_BODY_FILE: ${{ runner.temp }}/health-body-${{ github.run_id }}-${{ github.run_attempt }}.txt
 
     steps:
       - name: Checkout repository
@@ -134,6 +133,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          HEALTH_BODY_FILE="${RUNNER_TEMP}/health-body-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
 
           HEALTH_URL="http://127.0.0.1:8080/health"
           HEALTH_OK=0
@@ -239,6 +239,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          HEALTH_BODY_FILE="${RUNNER_TEMP}/health-body-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
           rm -f "${HEALTH_BODY_FILE}"
           rm -rf "${RUNNER_TEMP}/dockerignore-audit"
           docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
