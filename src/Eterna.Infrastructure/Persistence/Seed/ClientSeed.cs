@@ -20,6 +20,7 @@ public static class ClientSeed
     {
         var now = clock.UtcNow;
         var seeds = CreateSeeds(now);
+        var hasChanges = false;
 
         foreach (var seed in seeds)
         {
@@ -31,6 +32,21 @@ public static class ClientSeed
             if (existing is null)
             {
                 await dbContext.Clients.AddAsync(seed, cancellationToken);
+                hasChanges = true;
+                continue;
+            }
+
+            var changed =
+                !string.Equals(existing.Name, seed.Name, StringComparison.Ordinal) ||
+                !string.Equals(existing.Industry, seed.Industry, StringComparison.Ordinal) ||
+                !string.Equals(existing.LogoUrl, seed.LogoUrl, StringComparison.Ordinal) ||
+                !string.Equals(existing.WebsiteUrl, seed.WebsiteUrl, StringComparison.Ordinal) ||
+                existing.Featured != seed.Featured ||
+                existing.DisplayOrder != seed.DisplayOrder ||
+                !existing.IsActive;
+
+            if (!changed)
+            {
                 continue;
             }
 
@@ -42,9 +58,13 @@ public static class ClientSeed
             existing.DisplayOrder = seed.DisplayOrder;
             existing.IsActive = true;
             existing.UpdatedAt = now;
+            hasChanges = true;
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        if (hasChanges)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
     }
 
     private static IReadOnlyList<Client> CreateSeeds(DateTimeOffset now)

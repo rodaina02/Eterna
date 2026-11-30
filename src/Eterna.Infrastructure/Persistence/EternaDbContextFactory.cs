@@ -1,7 +1,10 @@
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
+
+[assembly: InternalsVisibleTo("Eterna.Infrastructure.Tests")]
 
 namespace Eterna.Infrastructure.Persistence;
 
@@ -11,25 +14,40 @@ public sealed class EternaDbContextFactory : IDesignTimeDbContextFactory<EternaD
     {
         var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Development";
         var webPath = ResolveWebPath();
+        var configuration = BuildConfiguration(environment, webPath);
 
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
+        }
+
+        var optionsBuilder = new DbContextOptionsBuilder<EternaDbContext>();
+        optionsBuilder.UseNpgsql(
+            connectionString,
+            npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "public"));
+
+        return new EternaDbContext(optionsBuilder.Options);
+    }
+
+    internal static IConfigurationRoot BuildConfiguration(
+        string environment,
+        string webPath,
+        string? userSecretsPathOverride = null)
+    {
         var configurationBuilder = new ConfigurationBuilder()
             .SetBasePath(webPath)
             .AddJsonFile("appsettings.json", optional: false)
             .AddJsonFile($"appsettings.{environment}.json", optional: true);
 
-        AddWebUserSecrets(configurationBuilder, webPath);
+        if (string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase))
+        {
+            AddWebUserSecrets(configurationBuilder, webPath, userSecretsPathOverride);
+        }
 
-        var configuration = configurationBuilder
+        return configurationBuilder
             .AddEnvironmentVariables()
             .Build();
-
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
-
-        var optionsBuilder = new DbContextOptionsBuilder<EternaDbContext>();
-        optionsBuilder.UseNpgsql(connectionString);
-
-        return new EternaDbContext(optionsBuilder.Options);
     }
 
     private static string ResolveWebPath()
@@ -51,8 +69,21 @@ public sealed class EternaDbContextFactory : IDesignTimeDbContextFactory<EternaD
         return current;
     }
 
-    private static void AddWebUserSecrets(IConfigurationBuilder builder, string webPath)
+    private static void AddWebUserSecrets(
+        IConfigurationBuilder builder,
+        string webPath,
+        string? userSecretsPathOverride = null)
     {
+        if (!string.IsNullOrWhiteSpace(userSecretsPathOverride))
+        {
+            if (File.Exists(userSecretsPathOverride))
+            {
+                builder.AddJsonFile(userSecretsPathOverride, optional: true);
+            }
+
+            return;
+        }
+
         var projectFile = Path.Combine(webPath, "Eterna.Web.csproj");
         if (!File.Exists(projectFile))
         {

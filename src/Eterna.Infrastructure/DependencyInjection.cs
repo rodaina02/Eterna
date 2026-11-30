@@ -8,7 +8,9 @@ using Eterna.Infrastructure.Time;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Eterna.Infrastructure;
 
@@ -16,14 +18,39 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(environment);
 
-        services.AddDbContext<EternaDbContext>(options =>
-            options.UseNpgsql(connectionString));
+        var normalizedConnectionString = DatabaseConnectionValidator.ValidateAndNormalize(
+            configuration.GetConnectionString("DefaultConnection"),
+            environment.IsDevelopment());
 
+        services.Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SectionName));
+
+        services.AddSingleton(_ => new NpgsqlDataSourceBuilder(normalizedConnectionString).Build());
+
+        services.AddDbContext<EternaDbContext>((serviceProvider, options) =>
+        {
+            var dataSource = serviceProvider.GetRequiredService<NpgsqlDataSource>();
+            options.UseNpgsql(
+                dataSource,
+                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "public"));
+        });
+
+        services.AddDbContext<DataProtectionKeyContext>((serviceProvider, options) =>
+        {
+            var dataSource = serviceProvider.GetRequiredService<NpgsqlDataSource>();
+            options.UseNpgsql(
+                dataSource,
+                npgsql => npgsql.MigrationsHistoryTable(
+                    DataProtectionKeyContext.MigrationsHistoryTableName,
+                    DataProtectionKeyContext.SchemaName));
+        });
+
+        services.AddSingleton<IDatabaseInitializer, DatabaseInitializer>();
         services.AddScoped<IClientRepository, ClientRepository>();
         services.AddScoped<IContactSubmissionRepository, ContactSubmissionRepository>();
         services.AddSingleton<IClock, SystemClock>();

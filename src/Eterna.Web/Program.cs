@@ -30,7 +30,8 @@ var cookieSecurePolicy = builder.Environment.IsDevelopment()
     : CookieSecurePolicy.Always;
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+builder.Services.AddEternaDataProtection(builder.Configuration, builder.Environment);
 builder.Services.AddEternaRateLimiting(builder.Configuration);
 builder.Services.AddRazorPages(options =>
 {
@@ -56,14 +57,27 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-try
+var autoInitializeInDevelopment = app.Configuration.GetValue<bool>(
+    $"{DatabaseOptions.SectionName}:{nameof(DatabaseOptions.AutoInitializeInDevelopment)}");
+var persistDataProtectionKeysInDevelopment = app.Configuration.GetValue<bool>(
+    $"{EternaDataProtectionOptions.SectionName}:{nameof(EternaDataProtectionOptions.PersistKeysToDatabaseInDevelopment)}");
+
+if (app.Environment.IsDevelopment() && autoInitializeInDevelopment)
 {
-    await DatabaseInitializer.InitializeAsync(app.Services);
-}
-catch (Exception exception)
-{
-    var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Eterna.Startup");
-    logger.LogError(exception, "Database initialization failed. The site will start without a live database.");
+    try
+    {
+        var initializer = app.Services.GetRequiredService<IDatabaseInitializer>();
+        await initializer.InitializeAsync(
+            app.Services,
+            initializeDataProtectionKeys: persistDataProtectionKeysInDevelopment);
+    }
+    catch (Exception exception)
+    {
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Eterna.Startup");
+        logger.LogError(
+            "Development database initialization failed ({ExceptionType}). The site will start without a live database.",
+            exception.GetType().Name);
+    }
 }
 
 app.UseForwardedHeaders();

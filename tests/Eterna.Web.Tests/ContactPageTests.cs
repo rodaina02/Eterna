@@ -191,6 +191,7 @@ public sealed class ContactWebApplicationFactory : WebApplicationFactory<Program
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:DefaultConnection", "Host=127.0.0.1;Port=1;Database=eterna_test;Username=x;Password=x");
+        builder.UseSetting("Database:AutoInitializeInDevelopment", "false");
         builder.UseSetting("Contact:IpHashSecret", "web-test-secret");
         builder.UseSetting("Resend:ApiKey", "");
         builder.UseSetting("RateLimiting:ContactPermitLimit", ContactPermitLimit.ToString());
@@ -201,6 +202,7 @@ public sealed class ContactWebApplicationFactory : WebApplicationFactory<Program
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Port=1;Database=eterna_test;Username=x;Password=x",
+                ["Database:AutoInitializeInDevelopment"] = "false",
                 ["Contact:IpHashSecret"] = "web-test-secret",
                 ["Resend:ApiKey"] = "",
                 ["RateLimiting:ContactPermitLimit"] = ContactPermitLimit.ToString(),

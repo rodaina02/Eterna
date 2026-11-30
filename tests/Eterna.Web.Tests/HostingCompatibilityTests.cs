@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Eterna.Application.Abstractions;
 using Eterna.Application.Contacts;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -704,6 +705,11 @@ public sealed class HostingCompatibilityTests
 
     private sealed class HostingWebApplicationFactory : WebApplicationFactory<Program>
     {
+        private static readonly (string Base64, string Password) TestCertificate =
+            TestCertificateFactory.CreateRsaPfx("CN=Eterna-HostingTests");
+
+        private readonly InMemoryXmlRepository _xmlRepository = new();
+
         public string EnvironmentName { get; init; } = "Production";
         public IPAddress? RemoteIpAddress { get; init; }
         public Func<IPAddress>? RemoteIpAddressProvider { get; init; }
@@ -720,7 +726,10 @@ public sealed class HostingCompatibilityTests
 
             var settings = new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Port=1;Database=eterna_test;Username=x;Password=x",
+                ["ConnectionStrings:DefaultConnection"] =
+                    "Host=db.eterna.test.invalid;Port=5432;Database=eterna_test;Username=eterna_app;Password=test-only;SSL Mode=Require;Pooling=true;Maximum Pool Size=5;Minimum Pool Size=0;Timeout=2;Command Timeout=2",
+                ["Database:AutoInitializeInDevelopment"] = "false",
+                ["DataProtection:ApplicationName"] = "Eterna.Web",
                 ["Contact:IpHashSecret"] = "hosting-test-secret",
                 ["Resend:ApiKey"] = "",
                 ["Site:CanonicalBaseUrl"] = "",
@@ -730,6 +739,12 @@ public sealed class HostingCompatibilityTests
                 ["RateLimiting:GlobalWindowMinutes"] = "1",
                 ["ReverseProxy:ForwardLimit"] = ForwardLimit.ToString()
             };
+
+            if (!string.Equals(EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase))
+            {
+                settings["DataProtection:CertificateBase64"] = TestCertificate.Base64;
+                settings["DataProtection:CertificatePassword"] = TestCertificate.Password;
+            }
 
             for (var i = 0; i < KnownProxies.Length; i++)
             {
@@ -753,6 +768,14 @@ public sealed class HostingCompatibilityTests
 
             builder.ConfigureServices(services =>
             {
+                if (!string.Equals(EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase))
+                {
+                    services.Configure<KeyManagementOptions>(options =>
+                    {
+                        options.XmlRepository = _xmlRepository;
+                    });
+                }
+
                 if (RemoteIpAddressProvider is not null)
                 {
                     services.AddSingleton<IStartupFilter>(new RemoteIpStartupFilter(RemoteIpAddressProvider));
