@@ -51,6 +51,7 @@ public static class DependencyInjection
         });
 
         services.AddSingleton<IDatabaseInitializer, DatabaseInitializer>();
+        services.AddSingleton<IDatabaseConnectivityProbe, NpgsqlDatabaseConnectivityProbe>();
         services.AddScoped<IClientRepository, ClientRepository>();
         services.AddScoped<IContactSubmissionRepository, ContactSubmissionRepository>();
         services.AddSingleton<IClock, SystemClock>();

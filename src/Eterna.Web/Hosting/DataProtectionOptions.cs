@@ -28,6 +28,18 @@ public sealed class EternaDataProtectionOptions
     /// Previous certificates retained to decrypt existing keys during certificate rotation.
     /// </summary>
     public List<DataProtectionCertificateEntry> PreviousCertificates { get; set; } = [];
+
+    /// <summary>
+    /// Minimum interval between controlled Data Protection recovery attempts while the key store
+    /// is unavailable. Prevents tight retry loops under frequent readiness probes.
+    /// </summary>
+    public TimeSpan RecoveryRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Interval between periodic Data Protection maintenance warm-ups on long-running instances
+    /// to maintain the 90-day key lifetime / 14-day proactive rotation policy.
+    /// </summary>
+    public TimeSpan MaintenanceInterval { get; set; } = TimeSpan.FromHours(12);
 }
 
 public sealed class DataProtectionCertificateEntry

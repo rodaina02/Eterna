@@ -60,6 +60,18 @@ public static class DataProtectionCertificateLoader
                 "DataProtection:ApplicationName must be configured.");
         }
 
+        if (options.RecoveryRetryInterval <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException(
+                "DataProtection:RecoveryRetryInterval must be greater than zero.");
+        }
+
+        if (options.MaintenanceInterval <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException(
+                "DataProtection:MaintenanceInterval must be greater than zero.");
+        }
+
         var now = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var hasPrimary = !string.IsNullOrWhiteSpace(options.CertificateBase64);
         var requirePrimary = !isDevelopment || options.PersistKeysToDatabaseInDevelopment;

@@ -1,5 +1,6 @@
 using Eterna.Infrastructure.Persistence;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Eterna.Web.Hosting;
 
@@ -67,6 +68,7 @@ public static class DataProtectionExtensions
                     certificates.AllDecryptionCertificates.ToArray());
             }
 
+            services.TryAddSingleton(TimeProvider.System);
             services.AddSingleton<IDataProtectionKeyStoreWarmup, DataProtectionKeyStoreWarmup>();
         }
         catch

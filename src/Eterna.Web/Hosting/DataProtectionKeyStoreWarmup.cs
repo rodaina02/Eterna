@@ -10,6 +10,7 @@ namespace Eterna.Web.Hosting;
 
 public enum DataProtectionWarmupStatus
 {
+    NotInitialized,
     InitializedEmptyStore,
     HealthyExistingKeyRing,
     DatabaseUnavailable,
@@ -28,7 +29,12 @@ public sealed record DataProtectionWarmupResult(
 
 public interface IDataProtectionKeyStoreWarmup
 {
+    DataProtectionWarmupResult CurrentResult { get; }
+    bool IsWarmupInProgress { get; }
+
     Task<DataProtectionWarmupResult> WarmUpAsync(CancellationToken cancellationToken = default);
+    Task<DataProtectionWarmupResult> TryRecoverAsync(CancellationToken cancellationToken = default);
+    Task<DataProtectionWarmupResult> RunMaintenanceAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup, IDisposable
@@ -41,126 +47,287 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
     private static readonly TimeSpan RotationLeadTime = TimeSpan.FromDays(14);
 
     private readonly IOptions<KeyManagementOptions> _keyManagementOptions;
+    private readonly IOptions<EternaDataProtectionOptions> _dataProtectionOptions;
     private readonly IKeyManager _keyManager;
     private readonly IDataProtectionProvider _dataProtectionProvider;
     private readonly IClock _clock;
     private readonly ILogger<DataProtectionKeyStoreWarmup> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    private DataProtectionWarmupResult _currentResult = new(
+        DataProtectionWarmupStatus.NotInitialized,
+        PersistedKeyCount: 0,
+        ActiveDecryptableKeyCount: 0);
+    private bool _hasCompletedWarmup;
+    private DateTimeOffset? _lastAttemptUtc;
+    private int _warmupInProgress;
+
     public DataProtectionKeyStoreWarmup(
         IOptions<KeyManagementOptions> keyManagementOptions,
+        IOptions<EternaDataProtectionOptions> dataProtectionOptions,
         IKeyManager keyManager,
         IDataProtectionProvider dataProtectionProvider,
         IClock clock,
         ILogger<DataProtectionKeyStoreWarmup> logger)
     {
         _keyManagementOptions = keyManagementOptions;
+        _dataProtectionOptions = dataProtectionOptions;
         _keyManager = keyManager;
         _dataProtectionProvider = dataProtectionProvider;
         _clock = clock;
         _logger = logger;
     }
 
-    public async Task<DataProtectionWarmupResult> WarmUpAsync(CancellationToken cancellationToken = default)
+    public DataProtectionWarmupResult CurrentResult
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        get
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var xmlRepository = _keyManagementOptions.Value.XmlRepository;
-            if (xmlRepository is null)
+            if (!Volatile.Read(ref _hasCompletedWarmup)
+                && _keyManagementOptions.Value.XmlRepository is null)
             {
-                VerifyProtectorRoundTrip();
                 return new DataProtectionWarmupResult(
                     DataProtectionWarmupStatus.HealthyExistingKeyRing,
                     PersistedKeyCount: 0,
                     ActiveDecryptableKeyCount: 0);
             }
 
-            IReadOnlyCollection<XElement> elements;
-            try
-            {
-                elements = xmlRepository.GetAllElements();
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (XmlException exception)
-            {
-                _logger.LogError(
-                    "Data Protection key store contains malformed XML ({ExceptionType}). Refusing to treat store as empty.",
-                    exception.GetType().Name);
-                return new DataProtectionWarmupResult(
-                    DataProtectionWarmupStatus.UndecryptableKeyRing,
-                    PersistedKeyCount: 0,
-                    ActiveDecryptableKeyCount: 0);
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    "Data Protection key store could not be read ({ExceptionType}).",
-                    exception.GetType().Name);
-                return new DataProtectionWarmupResult(
-                    DataProtectionWarmupStatus.DatabaseUnavailable,
-                    PersistedKeyCount: 0,
-                    ActiveDecryptableKeyCount: 0);
-            }
+            return Volatile.Read(ref _currentResult);
+        }
+    }
 
-            // Only a genuinely empty repository (0 total elements) may be initialized as a new store.
-            if (elements.Count == 0)
-            {
-                return InitializeEmptyStore(xmlRepository, cancellationToken);
-            }
+    public bool IsWarmupInProgress => Volatile.Read(ref _warmupInProgress) == 1;
 
-            var persistedKeyElements = new List<XElement>();
-            var unknownElementCount = 0;
-
-            foreach (var element in elements)
-            {
-                if (string.Equals(element.Name.LocalName, KeyElementName, StringComparison.Ordinal))
-                {
-                    persistedKeyElements.Add(element);
-                }
-                else if (string.Equals(element.Name.LocalName, RevocationElementName, StringComparison.Ordinal))
-                {
-                    // Legitimate ASP.NET Core revocation records are preserved without failing validation.
-                }
-                else
-                {
-                    unknownElementCount++;
-                }
-            }
-
-            if (unknownElementCount > 0)
-            {
-                _logger.LogError(
-                    "Data Protection key store contains {UnknownElementCount} unrecognized XML element(s). Refusing to initialize or replace the key ring.",
-                    unknownElementCount);
-                return new DataProtectionWarmupResult(
-                    DataProtectionWarmupStatus.UndecryptableKeyRing,
-                    PersistedKeyCount: persistedKeyElements.Count,
-                    ActiveDecryptableKeyCount: 0);
-            }
-
-            if (persistedKeyElements.Count == 0)
-            {
-                _logger.LogError(
-                    "Data Protection key store is non-empty ({TotalElementCount} element(s)) but contains no key records. Refusing to treat store as empty.",
-                    elements.Count);
-                return new DataProtectionWarmupResult(
-                    DataProtectionWarmupStatus.UndecryptableKeyRing,
-                    PersistedKeyCount: 0,
-                    ActiveDecryptableKeyCount: 0);
-            }
-
-            return VerifyExistingKeyRing(persistedKeyElements, cancellationToken);
+    public async Task<DataProtectionWarmupResult> WarmUpAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return ExecuteSerializedWarmUp(cancellationToken);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    public Task<DataProtectionWarmupResult> TryRecoverAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_keyManagementOptions.Value.XmlRepository is null)
+        {
+            return Task.FromResult(CurrentResult);
+        }
+
+        var snapshot = CurrentResult;
+        if (snapshot.IsHealthy || snapshot.Status == DataProtectionWarmupStatus.UndecryptableKeyRing)
+        {
+            return Task.FromResult(snapshot);
+        }
+
+        // Single in-flight attempt per instance: concurrent readiness requests observe current state
+        // instead of queuing duplicate warm-ups.
+        if (!_gate.Wait(0))
+        {
+            return Task.FromResult(CurrentResult);
+        }
+
+        try
+        {
+            snapshot = CurrentResult;
+            if (snapshot.IsHealthy || snapshot.Status == DataProtectionWarmupStatus.UndecryptableKeyRing)
+            {
+                return Task.FromResult(snapshot);
+            }
+
+            if (IsWithinRetryCooldown())
+            {
+                return Task.FromResult(snapshot);
+            }
+
+            return Task.FromResult(ExecuteSerializedWarmUp(cancellationToken));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task<DataProtectionWarmupResult> RunMaintenanceAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_keyManagementOptions.Value.XmlRepository is null)
+        {
+            return Task.FromResult(CurrentResult);
+        }
+
+        var snapshot = CurrentResult;
+        if (snapshot.Status == DataProtectionWarmupStatus.UndecryptableKeyRing)
+        {
+            return Task.FromResult(snapshot);
+        }
+
+        // Share the exact same serialization gate with startup warm-up and readiness recovery;
+        // never overlap with an in-flight recovery or warm-up.
+        if (!_gate.Wait(0))
+        {
+            return Task.FromResult(CurrentResult);
+        }
+
+        try
+        {
+            snapshot = CurrentResult;
+            if (snapshot.Status == DataProtectionWarmupStatus.UndecryptableKeyRing)
+            {
+                return Task.FromResult(snapshot);
+            }
+
+            if (snapshot.Status == DataProtectionWarmupStatus.DatabaseUnavailable && IsWithinRetryCooldown())
+            {
+                return Task.FromResult(snapshot);
+            }
+
+            return Task.FromResult(ExecuteSerializedWarmUp(cancellationToken));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private bool IsWithinRetryCooldown()
+    {
+        var retryInterval = _dataProtectionOptions.Value.RecoveryRetryInterval;
+        return _lastAttemptUtc.HasValue && (_clock.UtcNow - _lastAttemptUtc.Value) < retryInterval;
+    }
+
+    private DataProtectionWarmupResult ExecuteSerializedWarmUp(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Interlocked.Exchange(ref _warmupInProgress, 1);
+        try
+        {
+            var result = ExecuteWarmUpCore(cancellationToken);
+            _lastAttemptUtc = _clock.UtcNow;
+            RecordResult(result);
+            return Volatile.Read(ref _currentResult);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _warmupInProgress, 0);
+        }
+    }
+
+    private void RecordResult(DataProtectionWarmupResult candidate)
+    {
+        var previous = Volatile.Read(ref _currentResult);
+
+        // Preserve corruption status if a subsequent attempt fails due to a transient database outage.
+        if (previous.Status == DataProtectionWarmupStatus.UndecryptableKeyRing
+            && candidate.Status == DataProtectionWarmupStatus.DatabaseUnavailable)
+        {
+            Volatile.Write(ref _hasCompletedWarmup, true);
+            return;
+        }
+
+        Volatile.Write(ref _currentResult, candidate);
+        Volatile.Write(ref _hasCompletedWarmup, true);
+    }
+
+    private DataProtectionWarmupResult ExecuteWarmUpCore(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var xmlRepository = _keyManagementOptions.Value.XmlRepository;
+        if (xmlRepository is null)
+        {
+            VerifyProtectorRoundTrip();
+            return new DataProtectionWarmupResult(
+                DataProtectionWarmupStatus.HealthyExistingKeyRing,
+                PersistedKeyCount: 0,
+                ActiveDecryptableKeyCount: 0);
+        }
+
+        IReadOnlyCollection<XElement> elements;
+        try
+        {
+            elements = xmlRepository.GetAllElements();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (XmlException exception)
+        {
+            _logger.LogError(
+                "Data Protection key store contains malformed XML ({ExceptionType}). Refusing to treat store as empty.",
+                exception.GetType().Name);
+            return new DataProtectionWarmupResult(
+                DataProtectionWarmupStatus.UndecryptableKeyRing,
+                PersistedKeyCount: 0,
+                ActiveDecryptableKeyCount: 0);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                "Data Protection key store could not be read ({ExceptionType}).",
+                exception.GetType().Name);
+            return new DataProtectionWarmupResult(
+                DataProtectionWarmupStatus.DatabaseUnavailable,
+                PersistedKeyCount: 0,
+                ActiveDecryptableKeyCount: 0);
+        }
+
+        // Only a genuinely empty repository (0 total elements) may be initialized as a new store.
+        if (elements.Count == 0)
+        {
+            return InitializeEmptyStore(xmlRepository, cancellationToken);
+        }
+
+        var persistedKeyElements = new List<XElement>();
+        var unknownElementCount = 0;
+
+        foreach (var element in elements)
+        {
+            if (string.Equals(element.Name.LocalName, KeyElementName, StringComparison.Ordinal))
+            {
+                persistedKeyElements.Add(element);
+            }
+            else if (string.Equals(element.Name.LocalName, RevocationElementName, StringComparison.Ordinal))
+            {
+                // Legitimate ASP.NET Core revocation records are preserved without failing validation.
+            }
+            else
+            {
+                unknownElementCount++;
+            }
+        }
+
+        if (unknownElementCount > 0)
+        {
+            _logger.LogError(
+                "Data Protection key store contains {UnknownElementCount} unrecognized XML element(s). Refusing to initialize or replace the key ring.",
+                unknownElementCount);
+            return new DataProtectionWarmupResult(
+                DataProtectionWarmupStatus.UndecryptableKeyRing,
+                PersistedKeyCount: persistedKeyElements.Count,
+                ActiveDecryptableKeyCount: 0);
+        }
+
+        if (persistedKeyElements.Count == 0)
+        {
+            _logger.LogError(
+                "Data Protection key store is non-empty ({TotalElementCount} element(s)) but contains no key records. Refusing to treat store as empty.",
+                elements.Count);
+            return new DataProtectionWarmupResult(
+                DataProtectionWarmupStatus.UndecryptableKeyRing,
+                PersistedKeyCount: 0,
+                ActiveDecryptableKeyCount: 0);
+        }
+
+        return VerifyExistingKeyRing(persistedKeyElements, cancellationToken);
     }
 
     private DataProtectionWarmupResult InitializeEmptyStore(
@@ -355,13 +522,23 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
         {
             throw;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is CryptographicException or XmlException or InvalidOperationException)
         {
             _logger.LogError(
                 "Data Protection protect/unprotect verification failed ({ExceptionType}).",
                 exception.GetType().Name);
             return new DataProtectionWarmupResult(
                 DataProtectionWarmupStatus.UndecryptableKeyRing,
+                PersistedKeyCount: persistedCount,
+                ActiveDecryptableKeyCount: activeDecryptableCount);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                "Data Protection protect/unprotect verification encountered a store failure ({ExceptionType}).",
+                exception.GetType().Name);
+            return new DataProtectionWarmupResult(
+                DataProtectionWarmupStatus.DatabaseUnavailable,
                 PersistedKeyCount: persistedCount,
                 ActiveDecryptableKeyCount: activeDecryptableCount);
         }
@@ -405,9 +582,14 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
 
 internal sealed class DataProtectionKeyStoreWarmupHostedService(
     IDataProtectionKeyStoreWarmup warmup,
+    IOptions<EternaDataProtectionOptions> options,
+    TimeProvider timeProvider,
     IHostEnvironment environment,
-    ILogger<DataProtectionKeyStoreWarmupHostedService> logger) : IHostedService
+    ILogger<DataProtectionKeyStoreWarmupHostedService> logger) : IHostedService, IDisposable
 {
+    private CancellationTokenSource? _maintenanceCts;
+    private Task? _maintenanceTask;
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var result = await warmup.WarmUpAsync(cancellationToken);
@@ -429,7 +611,61 @@ internal sealed class DataProtectionKeyStoreWarmupHostedService(
             logger.LogError(
                 "Data Protection key store was unavailable during startup. Key generation remains disabled and no ephemeral fallback was used.");
         }
+
+        _maintenanceCts = new CancellationTokenSource();
+        _maintenanceTask = RunMaintenanceLoopAsync(_maintenanceCts.Token);
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (_maintenanceCts is null || _maintenanceTask is null)
+        {
+            return;
+        }
+
+        await _maintenanceCts.CancelAsync();
+        try
+        {
+            await _maintenanceTask.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected during clean host shutdown.
+        }
+    }
+
+    private async Task RunMaintenanceLoopAsync(CancellationToken stoppingToken)
+    {
+        var interval = options.Value.MaintenanceInterval;
+        using var timer = new PeriodicTimer(interval, timeProvider);
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                var result = await warmup.RunMaintenanceAsync(stoppingToken);
+                if (!result.IsHealthy)
+                {
+                    logger.LogWarning(
+                        "Periodic Data Protection maintenance reported unhealthy status: {Status}.",
+                        result.Status);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Clean shutdown.
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                "Periodic Data Protection maintenance loop exited unexpectedly ({ExceptionType}).",
+                exception.GetType().Name);
+        }
+    }
+
+    public void Dispose()
+    {
+        _maintenanceCts?.Dispose();
+    }
 }

@@ -53,7 +53,6 @@ builder.Services.Configure<CookieTempDataProviderOptions>(options =>
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = cookieSecurePolicy;
 });
-builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
@@ -114,7 +113,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseRouting();
 app.UseRateLimiter();
 app.UseAntiforgery();
-app.MapHealthChecks("/health").DisableRateLimiting();
+app.MapEternaHealthEndpoints();
 app.MapRazorPages();
 
 app.Run();
