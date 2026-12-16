@@ -14,7 +14,8 @@ public enum DataProtectionWarmupStatus
     InitializedEmptyStore,
     HealthyExistingKeyRing,
     DatabaseUnavailable,
-    UndecryptableKeyRing
+    UndecryptableKeyRing,
+    MaintenanceFailed
 }
 
 public sealed record DataProtectionWarmupResult(
@@ -35,6 +36,7 @@ public interface IDataProtectionKeyStoreWarmup
     Task<DataProtectionWarmupResult> WarmUpAsync(CancellationToken cancellationToken = default);
     Task<DataProtectionWarmupResult> TryRecoverAsync(CancellationToken cancellationToken = default);
     Task<DataProtectionWarmupResult> RunMaintenanceAsync(CancellationToken cancellationToken = default);
+    void RecordMaintenanceFailure();
 }
 
 public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup, IDisposable
@@ -53,6 +55,7 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
     private readonly IClock _clock;
     private readonly ILogger<DataProtectionKeyStoreWarmup> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Lock _stateLock = new();
 
     private DataProtectionWarmupResult _currentResult = new(
         DataProtectionWarmupStatus.NotInitialized,
@@ -82,16 +85,19 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
     {
         get
         {
-            if (!Volatile.Read(ref _hasCompletedWarmup)
-                && _keyManagementOptions.Value.XmlRepository is null)
+            lock (_stateLock)
             {
-                return new DataProtectionWarmupResult(
-                    DataProtectionWarmupStatus.HealthyExistingKeyRing,
-                    PersistedKeyCount: 0,
-                    ActiveDecryptableKeyCount: 0);
-            }
+                if (!_hasCompletedWarmup
+                    && _keyManagementOptions.Value.XmlRepository is null)
+                {
+                    return new DataProtectionWarmupResult(
+                        DataProtectionWarmupStatus.HealthyExistingKeyRing,
+                        PersistedKeyCount: 0,
+                        ActiveDecryptableKeyCount: 0);
+                }
 
-            return Volatile.Read(ref _currentResult);
+                return _currentResult;
+            }
         }
     }
 
@@ -120,7 +126,9 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
         }
 
         var snapshot = CurrentResult;
-        if (snapshot.IsHealthy || snapshot.Status == DataProtectionWarmupStatus.UndecryptableKeyRing)
+        if (snapshot.IsHealthy
+            || snapshot.Status is DataProtectionWarmupStatus.UndecryptableKeyRing
+                or DataProtectionWarmupStatus.MaintenanceFailed)
         {
             return Task.FromResult(snapshot);
         }
@@ -135,7 +143,9 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
         try
         {
             snapshot = CurrentResult;
-            if (snapshot.IsHealthy || snapshot.Status == DataProtectionWarmupStatus.UndecryptableKeyRing)
+            if (snapshot.IsHealthy
+                || snapshot.Status is DataProtectionWarmupStatus.UndecryptableKeyRing
+                    or DataProtectionWarmupStatus.MaintenanceFailed)
             {
                 return Task.FromResult(snapshot);
             }
@@ -212,7 +222,7 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
             var result = ExecuteWarmUpCore(cancellationToken);
             _lastAttemptUtc = _clock.UtcNow;
             RecordResult(result);
-            return Volatile.Read(ref _currentResult);
+            return CurrentResult;
         }
         finally
         {
@@ -220,20 +230,40 @@ public sealed class DataProtectionKeyStoreWarmup : IDataProtectionKeyStoreWarmup
         }
     }
 
+    public void RecordMaintenanceFailure()
+    {
+        lock (_stateLock)
+        {
+            // Never downgrade key-ring corruption to a generic maintenance failure.
+            if (_currentResult.Status == DataProtectionWarmupStatus.UndecryptableKeyRing)
+            {
+                _hasCompletedWarmup = true;
+                return;
+            }
+
+            _currentResult = new DataProtectionWarmupResult(
+                DataProtectionWarmupStatus.MaintenanceFailed,
+                PersistedKeyCount: _currentResult.PersistedKeyCount,
+                ActiveDecryptableKeyCount: _currentResult.ActiveDecryptableKeyCount);
+            _hasCompletedWarmup = true;
+        }
+    }
+
     private void RecordResult(DataProtectionWarmupResult candidate)
     {
-        var previous = Volatile.Read(ref _currentResult);
-
-        // Preserve corruption status if a subsequent attempt fails due to a transient database outage.
-        if (previous.Status == DataProtectionWarmupStatus.UndecryptableKeyRing
-            && candidate.Status == DataProtectionWarmupStatus.DatabaseUnavailable)
+        lock (_stateLock)
         {
-            Volatile.Write(ref _hasCompletedWarmup, true);
-            return;
-        }
+            // Preserve corruption status if a subsequent attempt fails due to a transient database outage.
+            if (_currentResult.Status == DataProtectionWarmupStatus.UndecryptableKeyRing
+                && candidate.Status == DataProtectionWarmupStatus.DatabaseUnavailable)
+            {
+                _hasCompletedWarmup = true;
+                return;
+            }
 
-        Volatile.Write(ref _currentResult, candidate);
-        Volatile.Write(ref _hasCompletedWarmup, true);
+            _currentResult = candidate;
+            _hasCompletedWarmup = true;
+        }
     }
 
     private DataProtectionWarmupResult ExecuteWarmUpCore(CancellationToken cancellationToken)
@@ -585,10 +615,12 @@ internal sealed class DataProtectionKeyStoreWarmupHostedService(
     IOptions<EternaDataProtectionOptions> options,
     TimeProvider timeProvider,
     IHostEnvironment environment,
-    ILogger<DataProtectionKeyStoreWarmupHostedService> logger) : IHostedService, IDisposable
+    ILogger<DataProtectionKeyStoreWarmupHostedService> logger) : IHostedService, IDisposable, IAsyncDisposable
 {
-    private CancellationTokenSource? _maintenanceCts;
-    private Task? _maintenanceTask;
+    private readonly Lock _lifecycleLock = new();
+    private readonly CancellationTokenSource _maintenanceCts = new();
+    private Task _maintenanceTask = Task.CompletedTask;
+    private Task? _shutdown;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -612,60 +644,82 @@ internal sealed class DataProtectionKeyStoreWarmupHostedService(
                 "Data Protection key store was unavailable during startup. Key generation remains disabled and no ephemeral fallback was used.");
         }
 
-        _maintenanceCts = new CancellationTokenSource();
-        _maintenanceTask = RunMaintenanceLoopAsync(_maintenanceCts.Token);
+        lock (_lifecycleLock)
+        {
+            if (_shutdown is null)
+            {
+                _maintenanceTask = RunMaintenanceLoopAsync(_maintenanceCts.Token);
+            }
+        }
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
-    {
-        if (_maintenanceCts is null || _maintenanceTask is null)
-        {
-            return;
-        }
+    // Each caller can bound its own wait. DI disposal still joins the same work
+    // before releasing the warmup gate and the certificate bundle.
+    public Task StopAsync(CancellationToken cancellationToken) =>
+        ShutdownAsync().WaitAsync(cancellationToken);
 
-        await _maintenanceCts.CancelAsync();
-        try
+    public ValueTask DisposeAsync() => new(ShutdownAsync());
+
+    public void Dispose() => ShutdownAsync().GetAwaiter().GetResult();
+
+    private Task ShutdownAsync()
+    {
+        lock (_lifecycleLock)
         {
-            await _maintenanceTask.WaitAsync(cancellationToken);
+            return _shutdown ??= StopMaintenanceAsync();
         }
-        catch (OperationCanceledException)
+    }
+
+    private async Task StopMaintenanceAsync()
+    {
+        using (_maintenanceCts)
         {
-            // Expected during clean host shutdown.
+            await Task.WhenAll(_maintenanceCts.CancelAsync(), _maintenanceTask).ConfigureAwait(false);
         }
     }
 
     private async Task RunMaintenanceLoopAsync(CancellationToken stoppingToken)
     {
-        var interval = options.Value.MaintenanceInterval;
-        using var timer = new PeriodicTimer(interval, timeProvider);
-
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            var interval = options.Value.MaintenanceInterval;
+            using var timer = new PeriodicTimer(interval, timeProvider);
+
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                var result = await warmup.RunMaintenanceAsync(stoppingToken);
-                if (!result.IsHealthy)
+                try
                 {
-                    logger.LogWarning(
-                        "Periodic Data Protection maintenance reported unhealthy status: {Status}.",
-                        result.Status);
+                    var result = await warmup.RunMaintenanceAsync(stoppingToken).ConfigureAwait(false);
+                    if (!result.IsHealthy)
+                    {
+                        logger.LogWarning(
+                            "Periodic Data Protection maintenance reported unhealthy status: {Status}.",
+                            result.Status);
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    warmup.RecordMaintenanceFailure();
+                    logger.LogError(
+                        "Periodic Data Protection maintenance tick failed unexpectedly ({ExceptionType}). Readiness marked unhealthy; maintenance will retry on the next scheduled interval.",
+                        exception.GetType().Name);
                 }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // Clean shutdown.
+            // Clean shutdown; do not treat cancellation as a maintenance failure.
         }
         catch (Exception exception)
         {
+            warmup.RecordMaintenanceFailure();
             logger.LogError(
-                "Periodic Data Protection maintenance loop exited unexpectedly ({ExceptionType}).",
+                "Periodic Data Protection maintenance loop terminated unexpectedly ({ExceptionType}). Readiness marked unhealthy.",
                 exception.GetType().Name);
         }
-    }
-
-    public void Dispose()
-    {
-        _maintenanceCts?.Dispose();
     }
 }

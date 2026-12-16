@@ -38,15 +38,16 @@ Possible `checks.dataProtection` values:
 - `initializing` — Required startup warm-up or recovery has not yet completed.
 - `database_unavailable` — Key store could not be read due to a database connectivity failure.
 - `undecryptable_key_ring` — Persisted key material is malformed, unknown, or cannot be decrypted with the configured certificate(s).
+- `maintenance_failed` — Periodic background maintenance encountered an unexpected failure; readiness remains `503` until an explicit safe validation succeeds.
 
 ## 3. Configuration Defaults (`DataProtection` section)
 
-| Setting | Default | Purpose |
-|---|---|---|
-| `DataProtection:RecoveryRetryInterval` | `00:00:30` (30 seconds) | Minimum cooldown between controlled recovery attempts while status is `DatabaseUnavailable`. |
-| `DataProtection:MaintenanceInterval` | `12:00:00` (12 hours) | Interval between periodic Data Protection maintenance warm-ups on long-running instances. |
+| Setting | Default | Allowed Range | Purpose |
+|---|---|---|---|
+| `DataProtection:RecoveryRetryInterval` | `00:00:30` (30 seconds) | `> 0` and `<= 5 minutes` | Minimum cooldown between controlled recovery attempts while status is `DatabaseUnavailable`. |
+| `DataProtection:MaintenanceInterval` | `12:00:00` (12 hours) | `> 0` and `<= 7 days` | Interval between periodic Data Protection maintenance warm-ups on long-running instances (comfortably within the 14-day proactive rotation boundary). |
 
-Both values must be greater than `TimeSpan.Zero` (validated fail-fast at startup).
+Values outside these bounds fail fast during application startup.
 
 ## 4. Transient Database Outage & Controlled Recovery
 
@@ -66,7 +67,8 @@ Because automatic background key generation is disabled, `DataProtectionKeyStore
 - Preserves the 90-day key lifetime and 14-day proactive rotation lead time on long-running containers.
 - Does not generate keys unnecessarily when an active key has more than 14 days remaining.
 - Never overlaps with an in-flight recovery attempt.
-- Stops cleanly via cancellation during host shutdown.
+- A single shutdown task coordinates host stop, asynchronous disposal and synchronous disposal. Each stop token bounds only that caller's wait. The service waits for cancellation callbacks and the maintenance task before disposing the maintenance token source. Disposal joins the same work even if a stop deadline elapsed. A synchronous key-store read may still need to finish.
+- The loop owns its timer. Dependency injection owns the warm-up gate through its singleton and disposes the certificate bundle. Readiness recovery follows the request token. See the [Stage 6C lifecycle evidence](stage-6c-lifecycle-and-final-integration-report.md).
 - If a maintenance check detects a database outage or key-ring corruption, the shared status updates immediately and `/health/ready` transitions to `503`.
 
 ## 6. Corrupted / Undecryptable Key Rings & Why There Is No Ephemeral Fallback

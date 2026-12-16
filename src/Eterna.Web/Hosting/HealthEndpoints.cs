@@ -68,6 +68,7 @@ public static class HealthEndpoints
         return result.Status switch
         {
             DataProtectionWarmupStatus.UndecryptableKeyRing => "undecryptable_key_ring",
+            DataProtectionWarmupStatus.MaintenanceFailed => "maintenance_failed",
             DataProtectionWarmupStatus.NotInitialized => "initializing",
             DataProtectionWarmupStatus.DatabaseUnavailable => isWarmupInProgress ? "initializing" : "database_unavailable",
             _ => "unhealthy"

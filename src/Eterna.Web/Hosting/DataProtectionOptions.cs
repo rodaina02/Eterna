@@ -4,6 +4,10 @@ public sealed class EternaDataProtectionOptions
 {
     public const string SectionName = "DataProtection";
     public const string DefaultApplicationName = "Eterna.Web";
+    public static readonly TimeSpan DefaultRecoveryRetryInterval = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan MaxRecoveryRetryInterval = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan DefaultMaintenanceInterval = TimeSpan.FromHours(12);
+    public static readonly TimeSpan MaxMaintenanceInterval = TimeSpan.FromDays(7);
 
     public string ApplicationName { get; set; } = DefaultApplicationName;
 
@@ -32,14 +36,16 @@ public sealed class EternaDataProtectionOptions
     /// <summary>
     /// Minimum interval between controlled Data Protection recovery attempts while the key store
     /// is unavailable. Prevents tight retry loops under frequent readiness probes.
+    /// Must be greater than zero and no more than 5 minutes.
     /// </summary>
-    public TimeSpan RecoveryRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
+    public TimeSpan RecoveryRetryInterval { get; set; } = DefaultRecoveryRetryInterval;
 
     /// <summary>
     /// Interval between periodic Data Protection maintenance warm-ups on long-running instances
     /// to maintain the 90-day key lifetime / 14-day proactive rotation policy.
+    /// Must be greater than zero and no more than 7 days.
     /// </summary>
-    public TimeSpan MaintenanceInterval { get; set; } = TimeSpan.FromHours(12);
+    public TimeSpan MaintenanceInterval { get; set; } = DefaultMaintenanceInterval;
 }
 
 public sealed class DataProtectionCertificateEntry

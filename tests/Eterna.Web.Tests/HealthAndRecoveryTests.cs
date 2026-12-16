@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace Eterna.Web.Tests;
 
@@ -504,33 +505,413 @@ public sealed class HealthAndRecoveryTests
     }
 
     [Fact]
-    public void CertificateLoader_rejects_non_positive_recovery_and_maintenance_intervals()
+    public void DataProtectionOptions_defaults_are_30_seconds_recovery_and_12_hours_maintenance()
     {
-        var cert = TestCertificateFactory.CreateRsaPfx("CN=Eterna-BadIntervals");
+        var defaults = new EternaDataProtectionOptions();
 
-        var badRecoveryEx = Assert.Throws<InvalidOperationException>(() =>
-            DataProtectionCertificateLoader.LoadAndValidate(
-                new EternaDataProtectionOptions
-                {
-                    ApplicationName = "Eterna.Web",
-                    CertificateBase64 = cert.Base64,
-                    CertificatePassword = cert.Password,
-                    RecoveryRetryInterval = TimeSpan.Zero
-                },
-                isDevelopment: false));
-        Assert.Contains("RecoveryRetryInterval", badRecoveryEx.Message, StringComparison.Ordinal);
+        Assert.Equal(TimeSpan.FromSeconds(30), defaults.RecoveryRetryInterval);
+        Assert.Equal(TimeSpan.FromHours(12), defaults.MaintenanceInterval);
+        Assert.Equal(TimeSpan.FromMinutes(5), EternaDataProtectionOptions.MaxRecoveryRetryInterval);
+        Assert.Equal(TimeSpan.FromDays(7), EternaDataProtectionOptions.MaxMaintenanceInterval);
+    }
 
-        var badMaintenanceEx = Assert.Throws<InvalidOperationException>(() =>
-            DataProtectionCertificateLoader.LoadAndValidate(
-                new EternaDataProtectionOptions
+    [Fact]
+    public void CertificateLoader_enforces_exact_lower_and_upper_bounds_for_recovery_and_maintenance_intervals()
+    {
+        var cert = TestCertificateFactory.CreateRsaPfx("CN=Eterna-Bounds");
+
+        // Exact maximum valid values must be accepted.
+        using (var maxValidBundle = DataProtectionCertificateLoader.LoadAndValidate(
+            new EternaDataProtectionOptions
+            {
+                ApplicationName = "Eterna.Web",
+                CertificateBase64 = cert.Base64,
+                CertificatePassword = cert.Password,
+                RecoveryRetryInterval = TimeSpan.FromMinutes(5),
+                MaintenanceInterval = TimeSpan.FromDays(7)
+            },
+            isDevelopment: false))
+        {
+            Assert.NotNull(maxValidBundle.PrimaryCertificate);
+        }
+
+        // Zero, negative, and just-over-maximum RecoveryRetryInterval values must be rejected.
+        foreach (var invalidRecovery in new[]
+        {
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(-1),
+            TimeSpan.FromMinutes(5) + TimeSpan.FromTicks(1),
+            TimeSpan.FromMinutes(6)
+        })
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() =>
+                DataProtectionCertificateLoader.LoadAndValidate(
+                    new EternaDataProtectionOptions
+                    {
+                        ApplicationName = "Eterna.Web",
+                        CertificateBase64 = cert.Base64,
+                        CertificatePassword = cert.Password,
+                        RecoveryRetryInterval = invalidRecovery
+                    },
+                    isDevelopment: false));
+            Assert.Contains("RecoveryRetryInterval", ex.Message, StringComparison.Ordinal);
+        }
+
+        // Zero, negative, and just-over-maximum MaintenanceInterval values must be rejected.
+        foreach (var invalidMaintenance in new[]
+        {
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(-1),
+            TimeSpan.FromDays(7) + TimeSpan.FromTicks(1),
+            TimeSpan.FromDays(50)
+        })
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() =>
+                DataProtectionCertificateLoader.LoadAndValidate(
+                    new EternaDataProtectionOptions
+                    {
+                        ApplicationName = "Eterna.Web",
+                        CertificateBase64 = cert.Base64,
+                        CertificatePassword = cert.Password,
+                        MaintenanceInterval = invalidMaintenance
+                    },
+                    isDevelopment: false));
+            Assert.Contains("MaintenanceInterval", ex.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Startup_fails_fast_when_configured_intervals_exceed_allowed_bounds()
+    {
+        var cert = TestCertificateFactory.CreateRsaPfx("CN=Eterna-StartupBounds");
+
+        await using var overMaxMaintenanceFactory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = cert,
+            MaintenanceInterval = TimeSpan.FromDays(8)
+        };
+        var maintenanceEx = Assert.Throws<InvalidOperationException>(() => overMaxMaintenanceFactory.CreateClient());
+        Assert.Contains("MaintenanceInterval", maintenanceEx.Message, StringComparison.Ordinal);
+
+        await using var overMaxRecoveryFactory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = cert,
+            RecoveryRetryInterval = TimeSpan.FromMinutes(6)
+        };
+        var recoveryEx = Assert.Throws<InvalidOperationException>(() => overMaxRecoveryFactory.CreateClient());
+        Assert.Contains("RecoveryRetryInterval", recoveryEx.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Single_unexpected_maintenance_tick_exception_marks_readiness_503_without_killing_future_maintenance()
+    {
+        var cert = TestCertificateFactory.CreateRsaPfx("CN=Eterna-TickException");
+        var clock = new ThrowingOnceClock(DateTimeOffset.UtcNow);
+        var timeProvider = new ManualTimeProvider(clock.UtcNow);
+        var probe = new StubDatabaseConnectivityProbe { IsReachable = true };
+        var repository = new ControllableXmlRepository();
+
+        await using var factory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = cert,
+            DatabaseProbe = probe,
+            XmlRepository = repository,
+            Clock = clock,
+            TimeProvider = timeProvider,
+            MaintenanceInterval = TimeSpan.FromHours(12)
+        };
+
+        var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+        Assert.Equal(1, repository.Count);
+
+        // Arm the clock to throw an unexpected exception on the next maintenance tick.
+        clock.ThrowNext = true;
+        timeProvider.Advance(TimeSpan.FromHours(12));
+
+        var warmup = factory.Services.GetRequiredService<IDataProtectionKeyStoreWarmup>();
+        await WaitUntilAsync(() => warmup.CurrentResult.Status == DataProtectionWarmupStatus.MaintenanceFailed);
+
+        // Readiness must return 503 with maintenance_failed even though PostgreSQL ping succeeds;
+        // a database ping alone must NOT clear MaintenanceFailed or trigger key generation.
+        var unhealthyResponse = await client.GetAsync("/health/ready");
+        var unhealthyBody = await unhealthyResponse.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unhealthyResponse.StatusCode);
+        using (var doc = JsonDocument.Parse(unhealthyBody))
+        {
+            Assert.Equal("unready", doc.RootElement.GetProperty("status").GetString());
+            Assert.Equal("healthy", doc.RootElement.GetProperty("checks").GetProperty("database").GetString());
+            Assert.Equal("maintenance_failed", doc.RootElement.GetProperty("checks").GetProperty("dataProtection").GetString());
+        }
+        Assert.Equal(1, repository.Count);
+
+        // Advance to the next scheduled tick: loop must still be alive, validate safely, and restore 200 OK
+        // without creating unnecessary replacement keys.
+        var readsBeforeSecondTick = repository.GetCallCount;
+        timeProvider.Advance(TimeSpan.FromHours(12));
+        await WaitUntilAsync(() => repository.GetCallCount > readsBeforeSecondTick);
+        await WaitUntilAsync(() => warmup.CurrentResult.IsHealthy);
+
+        var recoveredResponse = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, recoveredResponse.StatusCode);
+        Assert.Equal(1, repository.Count);
+    }
+
+    [Fact]
+    public async Task Fatal_maintenance_timer_failure_marks_readiness_503_and_stops_cleanly_without_throwing()
+    {
+        var cert = TestCertificateFactory.CreateRsaPfx("CN=Eterna-FatalTimer");
+        var clock = new FixedTestClock(DateTimeOffset.UtcNow);
+        var timeProvider = new ManualTimeProvider(clock.UtcNow);
+        var probe = new StubDatabaseConnectivityProbe { IsReachable = true };
+        var repository = new ControllableXmlRepository();
+
+        // Bypass startup options validation via post-configure to verify the background loop's
+        // defense-in-depth guard around PeriodicTimer construction.
+        var factory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = cert,
+            DatabaseProbe = probe,
+            XmlRepository = repository,
+            Clock = clock,
+            TimeProvider = timeProvider,
+            ConfigureAdditionalServices = services =>
+            {
+                services.PostConfigure<EternaDataProtectionOptions>(o =>
                 {
-                    ApplicationName = "Eterna.Web",
-                    CertificateBase64 = cert.Base64,
-                    CertificatePassword = cert.Password,
-                    MaintenanceInterval = TimeSpan.FromSeconds(-1)
-                },
-                isDevelopment: false));
-        Assert.Contains("MaintenanceInterval", badMaintenanceEx.Message, StringComparison.Ordinal);
+                    o.MaintenanceInterval = TimeSpan.FromDays(60);
+                });
+            }
+        };
+
+        var client = factory.CreateClient();
+        var warmup = factory.Services.GetRequiredService<IDataProtectionKeyStoreWarmup>();
+        await WaitUntilAsync(() => warmup.CurrentResult.Status == DataProtectionWarmupStatus.MaintenanceFailed);
+
+        // Readiness must return 503 and cannot be cleared by a healthy DB ping alone.
+        var response = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("maintenance_failed", doc.RootElement.GetProperty("checks").GetProperty("dataProtection").GetString());
+
+        // Explicit safe validation via WarmUpAsync can restore healthy state without generating extra keys.
+        var revalidated = await warmup.WarmUpAsync();
+        Assert.True(revalidated.IsHealthy);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+        Assert.Equal(1, repository.Count);
+
+        // Host shutdown (StopAsync) must complete cleanly without rethrowing the PeriodicTimer exception.
+        await factory.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Maintenance_failure_preserves_undecryptable_key_ring_status()
+    {
+        var cert = TestCertificateFactory.CreateRsaPfx("CN=Eterna-PreserveCorrupt");
+        var probe = new StubDatabaseConnectivityProbe { IsReachable = true };
+        var repository = new ControllableXmlRepository();
+        repository.AddRawXml("unknown-row", "<unexpectedEntry id=\"1\" />");
+
+        await using var factory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = cert,
+            DatabaseProbe = probe,
+            XmlRepository = repository,
+            DisableStartupWarmupHostedService = true
+        };
+
+        var client = factory.CreateClient();
+        var warmup = factory.Services.GetRequiredService<IDataProtectionKeyStoreWarmup>();
+        Assert.Equal(DataProtectionWarmupStatus.UndecryptableKeyRing, (await warmup.WarmUpAsync()).Status);
+
+        warmup.RecordMaintenanceFailure();
+        Assert.Equal(DataProtectionWarmupStatus.UndecryptableKeyRing, warmup.CurrentResult.Status);
+
+        var response = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("undecryptable_key_ring", doc.RootElement.GetProperty("checks").GetProperty("dataProtection").GetString());
+    }
+
+    private static IHostedService MaintenanceService(HealthWebApplicationFactory factory) =>
+        factory.Services.GetServices<IHostedService>()
+            .Single(service => service.GetType().Name == "DataProtectionKeyStoreWarmupHostedService");
+
+    [Fact]
+    public async Task Lifecycle_failed_startup_has_no_timer_and_allows_late_stop()
+    {
+        var timer = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var repository = new ControllableXmlRepository();
+        repository.AddRawXml("invalid", "<unexpectedEntry />");
+        IHostedService? service = null;
+        await using var factory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = TestCertificateFactory.CreateRsaPfx("CN=Eterna-FailedStartup"),
+            XmlRepository = repository,
+            TimeProvider = timer,
+            ConfigureAdditionalServices = services =>
+            {
+                // Capture the actual DI-owned service before StartAsync rejects the ring.
+                // The failed factory cannot subsequently provide Services.
+                var registration = services.Single(d => d.ServiceType == typeof(IHostedService)
+                    && d.ImplementationType?.Name == "DataProtectionKeyStoreWarmupHostedService");
+                services[services.IndexOf(registration)] = ServiceDescriptor.Singleton<IHostedService>(sp =>
+                    service = (IHostedService)ActivatorUtilities.CreateInstance(sp, registration.ImplementationType!));
+            }
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("cannot be decrypted or validated", error.Message, StringComparison.Ordinal);
+        Assert.NotNull(service);
+        Assert.Equal(0, timer.ActiveCount);
+        await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, repository.Count);
+    }
+
+    [Fact]
+    public async Task Lifecycle_late_stop_after_factory_disposal_is_idempotent()
+    {
+        var factory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = TestCertificateFactory.CreateRsaPfx("CN=Eterna-LateStop"),
+            XmlRepository = new ControllableXmlRepository()
+        };
+        var service = MaintenanceService(factory);
+        await factory.DisposeAsync();
+
+        // Reproduce the losing stop caller after the other shutdown path has disposed DI.
+        await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lifecycle_stop_and_disposal_join_active_maintenance_or_retry(bool retry)
+    {
+        var clock = new FixedTestClock(DateTimeOffset.UtcNow);
+        var timer = new ManualTimeProvider(clock.UtcNow);
+        var repository = new ControllableXmlRepository { ShouldFailReads = retry };
+        await using var factory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = TestCertificateFactory.CreateRsaPfx("CN=Eterna-StopDuringTick"),
+            XmlRepository = repository,
+            Clock = clock,
+            TimeProvider = timer
+        };
+        var service = MaintenanceService(factory);
+        var warmup = factory.Services.GetRequiredService<IDataProtectionKeyStoreWarmup>();
+        Assert.Equal(retry, warmup.CurrentResult.Status == DataProtectionWarmupStatus.DatabaseUnavailable);
+        repository.ShouldFailReads = false;
+
+        // The XML repository API is synchronous. Keep the worker in the read
+        // while issuing independent stop requests with different deadlines.
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(10);
+        var timedOut = false;
+        repository.OnBeforeGetAllElements = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(timeout))
+            {
+                timedOut = true;
+            }
+        };
+        clock.UtcNow = clock.UtcNow.AddHours(12);
+        var tick = Task.Run(() => timer.Advance(TimeSpan.FromHours(12)));
+        Task joined;
+        try
+        {
+            await entered.Task.WaitAsync(timeout);
+            Assert.True(warmup.IsWarmupInProgress);
+            using var deadline = new CancellationTokenSource();
+            var first = service.StopAsync(deadline.Token);
+            var second = service.StopAsync(CancellationToken.None);
+            var disposal = Assert.IsAssignableFrom<IAsyncDisposable>(service).DisposeAsync().AsTask();
+            joined = Task.WhenAll(tick, second, disposal);
+            deadline.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(timeout));
+            Assert.False(second.IsCompleted);
+            Assert.False(disposal.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await joined.WaitAsync(timeout);
+        Assert.False(timedOut);
+        Assert.False(warmup.IsWarmupInProgress);
+        Assert.NotEqual(DataProtectionWarmupStatus.MaintenanceFailed, warmup.CurrentResult.Status);
+        Assert.Equal(0, timer.ActiveCount);
+        await service.StopAsync(CancellationToken.None).WaitAsync(timeout);
+    }
+
+    [Fact]
+    public async Task Lifecycle_stopping_maintenance_does_not_cancel_request_owned_recovery()
+    {
+        var clock = new FixedTestClock(DateTimeOffset.UtcNow);
+        var repository = new ControllableXmlRepository { ShouldFailReads = true };
+        await using var factory = new HealthWebApplicationFactory
+        {
+            PrimaryCertificate = TestCertificateFactory.CreateRsaPfx("CN=Eterna-StopDuringReadiness"),
+            XmlRepository = repository,
+            DatabaseProbe = new StubDatabaseConnectivityProbe { IsReachable = true },
+            Clock = clock
+        };
+        using var client = factory.CreateClient();
+        var service = MaintenanceService(factory);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(10);
+        repository.ShouldFailReads = false;
+        repository.OnBeforeGetAllElements = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(timeout))
+            {
+                throw new TimeoutException("Readiness test did not release the repository.");
+            }
+        };
+        clock.UtcNow = clock.UtcNow.AddSeconds(31);
+        var request = Task.Run(() => client.GetAsync("/health/ready"));
+        try
+        {
+            await entered.Task.WaitAsync(timeout);
+            await service.StopAsync(CancellationToken.None).WaitAsync(timeout);
+            Assert.False(request.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        using var response = await request.WaitAsync(timeout);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, repository.Count);
+    }
+
+    [Fact]
+    public async Task Lifecycle_disposal_without_stop_drains_only_its_own_timer()
+    {
+        var cert = TestCertificateFactory.CreateRsaPfx("CN=Eterna-Independent");
+        var timer = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        HealthWebApplicationFactory CreateHost() => new()
+        {
+            PrimaryCertificate = cert,
+            XmlRepository = new ControllableXmlRepository(),
+            TimeProvider = timer
+        };
+        await using var first = CreateHost();
+        await using var second = CreateHost();
+        var service = MaintenanceService(first);
+        var other = MaintenanceService(second);
+        Assert.Equal(2, timer.ActiveCount);
+        await Task.Run(Assert.IsAssignableFrom<IDisposable>(service).Dispose).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, timer.ActiveCount);
+        await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        await other.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(0, timer.ActiveCount);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 5000)
@@ -623,6 +1004,17 @@ public sealed class HealthAndRecoveryTests
         private readonly Lock _lock = new();
         private readonly List<ManualTimer> _timers = [];
         private DateTimeOffset _utcNow = startUtc;
+
+        public int ActiveCount
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _timers.Count;
+                }
+            }
+        }
 
         public override DateTimeOffset GetUtcNow()
         {
@@ -733,6 +1125,30 @@ public sealed class HealthAndRecoveryTests
         }
     }
 
+    private sealed class ThrowingOnceClock(DateTimeOffset initialUtcNow) : IClock
+    {
+        private int _throwNext;
+
+        public bool ThrowNext
+        {
+            get => Volatile.Read(ref _throwNext) == 1;
+            set => Interlocked.Exchange(ref _throwNext, value ? 1 : 0);
+        }
+
+        public DateTimeOffset UtcNow
+        {
+            get
+            {
+                if (Interlocked.Exchange(ref _throwNext, 0) == 1)
+                {
+                    throw new InvalidOperationException("Simulated unexpected clock failure during maintenance.");
+                }
+
+                return initialUtcNow;
+            }
+        }
+    }
+
     private sealed class HealthWebApplicationFactory : WebApplicationFactory<Program>
     {
         public string EnvironmentName { get; init; } = "Production";
@@ -744,6 +1160,7 @@ public sealed class HealthAndRecoveryTests
         public TimeSpan RecoveryRetryInterval { get; init; } = TimeSpan.FromSeconds(30);
         public TimeSpan MaintenanceInterval { get; init; } = TimeSpan.FromHours(12);
         public bool DisableStartupWarmupHostedService { get; init; }
+        public Action<IServiceCollection>? ConfigureAdditionalServices { get; init; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -818,6 +1235,8 @@ public sealed class HealthAndRecoveryTests
                     services.RemoveAll<TimeProvider>();
                     services.AddSingleton(TimeProvider);
                 }
+
+                ConfigureAdditionalServices?.Invoke(services);
             });
         }
     }

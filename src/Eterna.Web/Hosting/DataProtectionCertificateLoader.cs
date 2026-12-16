@@ -60,16 +60,18 @@ public static class DataProtectionCertificateLoader
                 "DataProtection:ApplicationName must be configured.");
         }
 
-        if (options.RecoveryRetryInterval <= TimeSpan.Zero)
+        if (options.RecoveryRetryInterval <= TimeSpan.Zero
+            || options.RecoveryRetryInterval > EternaDataProtectionOptions.MaxRecoveryRetryInterval)
         {
             throw new InvalidOperationException(
-                "DataProtection:RecoveryRetryInterval must be greater than zero.");
+                $"DataProtection:RecoveryRetryInterval must be greater than zero and no more than {EternaDataProtectionOptions.MaxRecoveryRetryInterval.TotalMinutes:0} minutes.");
         }
 
-        if (options.MaintenanceInterval <= TimeSpan.Zero)
+        if (options.MaintenanceInterval <= TimeSpan.Zero
+            || options.MaintenanceInterval > EternaDataProtectionOptions.MaxMaintenanceInterval)
         {
             throw new InvalidOperationException(
-                "DataProtection:MaintenanceInterval must be greater than zero.");
+                $"DataProtection:MaintenanceInterval must be greater than zero and no more than {EternaDataProtectionOptions.MaxMaintenanceInterval.TotalDays:0} days.");
         }
 
         var now = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
