@@ -1,0 +1,198 @@
+name: Eterna MonsterASP private preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_preview_deploy:
+        description: Deploy the reviewed preview-branch revision after local hosting gates are met
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eterna-monsterasp-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/monsterasp-preview' && inputs.confirm_preview_deploy
+    runs-on: windows-latest
+    environment: monsterasp-preview
+    timeout-minutes: 45
+    steps:
+      - name: Check out the approved preview branch
+        uses: actions/checkout@v4
+
+      - name: Select pinned .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore Eterna.slnx
+
+      - name: Build
+        run: dotnet build Eterna.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test Eterna.slnx --configuration Release --no-build --no-restore --verbosity minimal
+
+      - name: Publish framework-dependent web application
+        run: dotnet publish src/Eterna.Web/Eterna.Web.csproj --configuration Release --framework net10.0 --self-contained false --no-restore --output artifacts/monsterasp-preview
+
+      - name: Validate publish artifact
+        shell: pwsh
+        run: |
+          $site = Join-Path $env:GITHUB_WORKSPACE 'artifacts/monsterasp-preview'
+          foreach ($relative in @('Eterna.Web.dll', 'Eterna.Web.deps.json', 'Eterna.Web.runtimeconfig.json', 'web.config', 'wwwroot/css/tokens.css', 'wwwroot/js/eterna.core.js')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $site $relative) -PathType Leaf)) {
+              throw "Publish artifact is missing $relative"
+            }
+          }
+          [xml]$webConfig = Get-Content -LiteralPath (Join-Path $site 'web.config') -Raw
+          $aspNetCore = $webConfig.configuration.'system.webServer'.aspNetCore
+          if ($aspNetCore.processPath -ne 'dotnet' -or $aspNetCore.arguments -ne '.\Eterna.Web.dll' -or $aspNetCore.hostingModel -ne 'inprocess') {
+            throw 'Generated IIS web.config does not match the expected framework-dependent in-process host.'
+          }
+          if ((Get-Content -LiteralPath (Join-Path $site 'Eterna.Web.runtimeconfig.json') -Raw) -notmatch 'Microsoft.AspNetCore.App') {
+            throw 'Publish artifact does not reference the ASP.NET Core shared framework.'
+          }
+          $forbidden = @(
+            'appsettings.Development.json', 'secrets.json', '.env', '.git',
+            'database', 'tests', 'integration'
+          )
+          foreach ($relative in $forbidden) {
+            if (Test-Path -LiteralPath (Join-Path $site $relative)) {
+              throw "Publish artifact contains forbidden path $relative"
+            }
+          }
+          if (Get-ChildItem -LiteralPath $site -Recurse -File -Include '*.pfx', '*.key', '*.pem', '*.crt' | Select-Object -First 1) {
+            throw 'Publish artifact contains certificate or key material.'
+          }
+
+      - name: Check protected deployment settings before transfer
+        shell: pwsh
+        env:
+          WEBSITE_NAME: ${{ secrets.WEBSITE_NAME }}
+          SERVER_COMPUTER_NAME: ${{ secrets.SERVER_COMPUTER_NAME }}
+          SERVER_USERNAME: ${{ secrets.SERVER_USERNAME }}
+          SERVER_PASSWORD: ${{ secrets.SERVER_PASSWORD }}
+          PREVIEW_HEALTH_USERNAME: ${{ secrets.PREVIEW_HEALTH_USERNAME }}
+          PREVIEW_HEALTH_PASSWORD: ${{ secrets.PREVIEW_HEALTH_PASSWORD }}
+        run: |
+          foreach ($name in @('WEBSITE_NAME', 'SERVER_COMPUTER_NAME', 'SERVER_USERNAME', 'SERVER_PASSWORD', 'PREVIEW_HEALTH_USERNAME', 'PREVIEW_HEALTH_PASSWORD')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Required protected setting $name is missing."
+            }
+          }
+
+      - name: Deploy to verified MonsterASP site
+        shell: pwsh
+        env:
+          WEBSITE_NAME: ${{ secrets.WEBSITE_NAME }}
+          SERVER_COMPUTER_NAME: ${{ secrets.SERVER_COMPUTER_NAME }}
+          SERVER_USERNAME: ${{ secrets.SERVER_USERNAME }}
+          SERVER_PASSWORD: ${{ secrets.SERVER_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('WEBSITE_NAME', 'SERVER_COMPUTER_NAME', 'SERVER_USERNAME', 'SERVER_PASSWORD')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Required Web Deploy secret $name is missing."
+            }
+          }
+          if ($env:WEBSITE_NAME.Trim() -cne 'site119693') { throw 'Web Deploy site identity differs from the approved Eterna site.' }
+          if ($env:SERVER_USERNAME.Trim() -cne $env:WEBSITE_NAME.Trim()) { throw 'Web Deploy username differs from the site identity.' }
+          $rawServer = $env:SERVER_COMPUTER_NAME.Trim()
+          if ($rawServer -notmatch '^[A-Za-z][A-Za-z0-9+.-]*://') { $rawServer = "https://$rawServer" }
+          $uri = $null
+          if (-not [Uri]::TryCreate($rawServer, [UriKind]::Absolute, [ref]$uri)) { throw 'Invalid Web Deploy endpoint.' }
+          $expectedHost = 'site119693.siteasp.net'
+          if ($uri.Scheme -cne 'https' -or $uri.Host -cne $expectedHost -or $uri.UserInfo -or $uri.Fragment -or
+              $uri.AbsolutePath -notin @('/', '/msdeploy.axd') -or $uri.Query -and $uri.Query -cne '?site=site119693' -or
+              ($uri.Port -ne 443 -and $uri.Port -ne 8172)) {
+            throw 'Web Deploy endpoint differs from the approved MonsterASP site.'
+          }
+          $endpoint = "https://${expectedHost}:8172/msdeploy.axd?site=site119693"
+          $candidates = @()
+          $command = Get-Command msdeploy.exe -ErrorAction SilentlyContinue
+          if ($command) { $candidates += $command.Source }
+          foreach ($root in @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) {
+            if ($root) { $candidates += Join-Path $root 'IIS\Microsoft Web Deploy V3\msdeploy.exe' }
+          }
+          $msdeploy = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $msdeploy) { throw 'Microsoft Web Deploy is unavailable on this Windows runner.' }
+          $source = (Resolve-Path -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/monsterasp-preview')).Path
+          function Quote-MsDeployValue([string]$value) {
+            if ($value.Contains([char]10) -or $value.Contains([char]13) -or $value.Contains('"') -and $value.Contains("'")) {
+              throw 'A Web Deploy value cannot be encoded safely.'
+            }
+            if ($value.Contains('"')) { return "'$value'" }
+            return '"{0}"' -f $value
+          }
+          $destination = '-dest:contentPath="site119693",computerName="{0}",userName="{1}",password={2},authtype="Basic",includeAcls="False"' -f `
+            $endpoint, $env:SERVER_USERNAME.Trim(), (Quote-MsDeployValue $env:SERVER_PASSWORD)
+          $arguments = @(
+            '-verb:sync',
+            ('-source:contentPath={0}' -f (Quote-MsDeployValue $source)),
+            $destination,
+            '-enableRule:DoNotDeleteRule',
+            '-enableRule:AppOffline',
+            '-disableLink:AppPoolExtension',
+            '-disableLink:ContentExtension',
+            '-disableLink:CertificateExtension'
+          )
+          # NEXA's ProcessStartInfo pattern passes MSDeploy syntax verbatim and redacts output.
+          $start = [Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = $msdeploy
+          $start.Arguments = $arguments -join ' '
+          $start.UseShellExecute = $false
+          $start.CreateNoWindow = $true
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          $process = [Diagnostics.Process]::new()
+          $process.StartInfo = $start
+          try {
+            if (-not $process.Start()) { throw 'Web Deploy did not start.' }
+            $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+            $stderrTask = $process.StandardError.ReadToEndAsync()
+            $process.WaitForExit()
+            $output = ($stdoutTask.GetAwaiter().GetResult() + "`n" + $stderrTask.GetAwaiter().GetResult())
+            foreach ($secret in @($env:SERVER_PASSWORD, $env:SERVER_USERNAME)) {
+              if ($secret) { $output = $output.Replace($secret, '[REDACTED]') }
+            }
+            $output = [regex]::Replace($output, '(?i)(password\s*=\s*)("[^"]*"|''[^'']*''|[^,\s]+)', '$1[REDACTED]')
+            if ($process.ExitCode -ne 0) { throw "Web Deploy failed with exit code $($process.ExitCode). Inspect the site offline marker before retrying. Sanitized diagnostic: $output" }
+            Write-Host 'Web Deploy completed for site119693.'
+          }
+          finally {
+            $process.Dispose()
+            $start.Arguments = ''
+          }
+
+      - name: Bounded authenticated health checks
+        shell: pwsh
+        env:
+          PREVIEW_HEALTH_USERNAME: ${{ secrets.PREVIEW_HEALTH_USERNAME }}
+          PREVIEW_HEALTH_PASSWORD: ${{ secrets.PREVIEW_HEALTH_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:PREVIEW_HEALTH_USERNAME) -or [string]::IsNullOrWhiteSpace($env:PREVIEW_HEALTH_PASSWORD)) {
+            throw 'Preview health credentials are missing from the protected GitHub environment.'
+          }
+          $pair = '{0}:{1}' -f $env:PREVIEW_HEALTH_USERNAME, $env:PREVIEW_HEALTH_PASSWORD
+          $headers = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pair)) }
+          foreach ($path in @('/health/live', '/health/ready')) {
+            $passed = $false
+            for ($attempt = 1; $attempt -le 12; $attempt++) {
+              try {
+                $response = Invoke-WebRequest -Uri ("https://eterna.runasp.net$path") -Headers $headers -TimeoutSec 5 -SkipHttpErrorCheck
+                if ([int]$response.StatusCode -eq 200) { $passed = $true; break }
+              }
+              catch { }
+              if ($attempt -lt 12) { Start-Sleep -Seconds 5 }
+            }
+            if (-not $passed) { throw "Authenticated $path did not return HTTP 200 within the bounded check." }
+            Write-Host "Authenticated $path returned HTTP 200."
+          }

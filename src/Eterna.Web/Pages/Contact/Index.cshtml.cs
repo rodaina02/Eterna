@@ -1,9 +1,11 @@
 using Eterna.Application.Abstractions;
 using Eterna.Application.Contacts;
+using Eterna.Application.Options;
 using Eterna.Web.Content;
 using Eterna.Web.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Options;
 
 namespace Eterna.Web.Pages;
 
@@ -12,11 +14,15 @@ namespace Eterna.Web.Pages;
 public sealed class ContactIndexModel : PageModel
 {
     private readonly IContactSubmissionService _submissions;
+    private readonly ContactOptions _contactOptions;
 
-    public ContactIndexModel(IContactSubmissionService submissions)
+    public ContactIndexModel(IContactSubmissionService submissions, IOptions<ContactOptions> contactOptions)
     {
         _submissions = submissions;
+        _contactOptions = contactOptions.Value;
     }
+
+    public bool SubmissionsEnabled => _contactOptions.SubmissionsEnabled;
 
     [BindProperty]
     public string Name { get; set; } = string.Empty;
@@ -79,6 +85,8 @@ public sealed class ContactIndexModel : PageModel
 
         switch (result.Outcome)
         {
+            case ContactSubmitOutcome.Disabled:
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
             case ContactSubmitOutcome.Accepted:
                 TempData[ContactFormStatuses.TempDataKey] = ContactFormStatuses.Success;
                 return RedirectToPage("/Contact/Index");

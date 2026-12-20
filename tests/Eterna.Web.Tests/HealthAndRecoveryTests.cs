@@ -1174,6 +1174,7 @@ public sealed class HealthAndRecoveryTests
                 ["DataProtection:RecoveryRetryInterval"] = RecoveryRetryInterval.ToString(),
                 ["DataProtection:MaintenanceInterval"] = MaintenanceInterval.ToString(),
                 ["Contact:IpHashSecret"] = "health-test-secret",
+                ["PreviewAccess:Enabled"] = "false",
                 ["Resend:ApiKey"] = ""
             };
 

@@ -24,6 +24,7 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(optio
 });
 
 builder.Services.AddEternaForwardedHeaders(builder.Configuration);
+builder.Services.AddEternaPreviewAccess(builder.Configuration);
 
 var cookieSecurePolicy = builder.Environment.IsDevelopment()
     ? CookieSecurePolicy.SameAsRequest
@@ -92,6 +93,7 @@ else
 }
 
 app.UseEternaSecurityHeaders();
+app.UseEternaPreviewAccess();
 app.UseStatusCodePagesWithReExecute("/StatusCode", "?code={0}");
 
 if (app.Environment.IsDevelopment())

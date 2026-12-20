@@ -326,6 +326,7 @@ public sealed class DatabaseStartupTests
             var settings = new Dictionary<string, string?>
             {
                 ["Contact:IpHashSecret"] = "startup-test-secret",
+                ["PreviewAccess:Enabled"] = "false",
                 ["Resend:ApiKey"] = ""
             };
 

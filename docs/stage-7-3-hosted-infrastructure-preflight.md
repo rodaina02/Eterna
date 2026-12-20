@@ -60,3 +60,5 @@ Before hosted deployment, review the complete diff, preserve the generated evide
 ## Phase 7.3A closure and 7.3B gate
 
 The user formally approved and closed this preflight on 17 December 2026. Phase 7.3B is authorized only through its explicit gates: confirmation before project creation and a separate approval before remote SQL. The [7.3B provisioning report](stage-7-3b-supabase-provisioning-report.md) records the authenticated Free organization, two unrelated active projects, lack of an established Free slot, and the conditional Eterna project proposal. Phase 7.3C–D, purchases and deployment remain unauthorized.
+
+Subsequently, the user supplied a created Eterna project, and a signed-in dashboard read-only query verified reference `jgokcyoeesthmvqvroqr`, PostgreSQL 17.12 and Ireland (`eu-west-1`). See the 7.3B report for the connection evidence and remaining mutation gate. The earlier Free-slot observation is historical and was not used to alter another project.

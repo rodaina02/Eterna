@@ -1115,6 +1115,8 @@ public sealed class DataProtectionTests
                 ["Database:AutoInitializeInDevelopment"] = "false",
                 ["DataProtection:ApplicationName"] = "Eterna.Web",
                 ["Contact:IpHashSecret"] = "dp-test-secret",
+                ["PreviewAccess:Enabled"] = "false",
+                ["Contact:SubmissionsEnabled"] = "true",
                 ["Resend:ApiKey"] = ""
             };
 

@@ -731,6 +731,8 @@ public sealed class HostingCompatibilityTests
                 ["Database:AutoInitializeInDevelopment"] = "false",
                 ["DataProtection:ApplicationName"] = "Eterna.Web",
                 ["Contact:IpHashSecret"] = "hosting-test-secret",
+                ["PreviewAccess:Enabled"] = "false",
+                ["Contact:SubmissionsEnabled"] = "true",
                 ["Resend:ApiKey"] = "",
                 ["Site:CanonicalBaseUrl"] = "",
                 ["RateLimiting:ContactPermitLimit"] = ContactPermitLimit.ToString(),
