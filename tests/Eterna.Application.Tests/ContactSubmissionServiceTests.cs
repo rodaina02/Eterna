@@ -10,6 +10,29 @@ namespace Eterna.Application.Tests;
 public sealed class ContactSubmissionServiceTests
 {
     [Fact]
+    public async Task Disabled_contact_does_not_persist_or_send_even_for_valid_or_honeypot_requests()
+    {
+        var repository = new FakeContactRepository();
+        var email = new FakeEmailService();
+        var service = new ContactSubmissionService(
+            new ContactFormValidator(), repository, email, new FixedClock(),
+            Microsoft.Extensions.Options.Options.Create(new ContactOptions()),
+            Microsoft.Extensions.Options.Options.Create(new EmailOptions()),
+            NullLogger<ContactSubmissionService>.Instance);
+
+        foreach (var website in new string?[] { null, "https://spam.example" })
+        {
+            var request = ContactFormValidatorTests.Valid();
+            request.Website = website;
+            Assert.Equal(ContactSubmitOutcome.Disabled, (await service.SubmitAsync(request, Context())).Outcome);
+        }
+
+        Assert.Empty(repository.Items);
+        Assert.Empty(email.Notifications);
+        Assert.Empty(email.Confirmations);
+    }
+
+    [Fact]
     public async Task Validation_failure_does_not_persist_or_notify()
     {
         var repository = new FakeContactRepository();
@@ -145,7 +168,7 @@ public sealed class ContactSubmissionServiceTests
             repository,
             email,
             new FixedClock(),
-            Microsoft.Extensions.Options.Options.Create(new ContactOptions { IpHashSecret = ipHashSecret }),
+            Microsoft.Extensions.Options.Options.Create(new ContactOptions { IpHashSecret = ipHashSecret, SubmissionsEnabled = true }),
             Microsoft.Extensions.Options.Options.Create(new EmailOptions { SendVisitorConfirmation = sendConfirmation }),
             NullLogger<ContactSubmissionService>.Instance);
     }

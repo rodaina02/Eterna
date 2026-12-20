@@ -5,7 +5,8 @@ public enum ContactSubmitOutcome
     Accepted = 0,
     ValidationFailed = 1,
     PersistenceFailed = 2,
-    NotificationFailed = 3
+    NotificationFailed = 3,
+    Disabled = 4
 }
 
 public sealed class ContactSubmitResult
@@ -32,6 +33,11 @@ public sealed class ContactSubmitResult
     public static ContactSubmitResult PersistenceFailed() => new()
     {
         Outcome = ContactSubmitOutcome.PersistenceFailed
+    };
+
+    public static ContactSubmitResult Disabled() => new()
+    {
+        Outcome = ContactSubmitOutcome.Disabled
     };
 
     public static ContactSubmitResult NotificationFailed(Guid submissionId) => new()

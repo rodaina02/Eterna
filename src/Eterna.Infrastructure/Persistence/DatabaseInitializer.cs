@@ -6,9 +6,28 @@ using Microsoft.Extensions.Logging;
 
 namespace Eterna.Infrastructure.Persistence;
 
-public static class DatabaseInitializer
+public interface IDatabaseInitializer
 {
-    public static async Task InitializeAsync(IServiceProvider services, CancellationToken cancellationToken = default)
+    Task InitializeAsync(
+        IServiceProvider services,
+        bool initializeDataProtectionKeys = false,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class DatabaseInitializer : IDatabaseInitializer
+{
+    Task IDatabaseInitializer.InitializeAsync(
+        IServiceProvider services,
+        bool initializeDataProtectionKeys,
+        CancellationToken cancellationToken)
+    {
+        return InitializeAsync(services, initializeDataProtectionKeys, cancellationToken);
+    }
+
+    public static async Task InitializeAsync(
+        IServiceProvider services,
+        bool initializeDataProtectionKeys = false,
+        CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<EternaDbContext>();
@@ -17,6 +36,13 @@ public static class DatabaseInitializer
 
         logger.LogInformation("Applying database migrations.");
         await dbContext.Database.MigrateAsync(cancellationToken);
+
+        if (initializeDataProtectionKeys)
+        {
+            var dataProtectionContext = scope.ServiceProvider.GetRequiredService<DataProtectionKeyContext>();
+            logger.LogInformation("Applying Data Protection database migrations.");
+            await dataProtectionContext.Database.MigrateAsync(cancellationToken);
+        }
 
         logger.LogInformation("Seeding client catalog.");
         await ClientSeed.EnsureSeededAsync(dbContext, clock, cancellationToken);

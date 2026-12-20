@@ -45,6 +45,11 @@ public sealed class ContactSubmissionService : IContactSubmissionService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
 
+        if (!_contactOptions.SubmissionsEnabled)
+        {
+            return ContactSubmitResult.Disabled();
+        }
+
         var honeypotHit = !string.IsNullOrWhiteSpace(request.Website);
         if (honeypotHit)
         {

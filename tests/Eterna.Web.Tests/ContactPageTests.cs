@@ -187,11 +187,21 @@ public sealed class ContactPageTests : IClassFixture<ContactWebApplicationFactor
 public sealed class ContactWebApplicationFactory : WebApplicationFactory<Program>
 {
     public int ContactPermitLimit { get; init; } = 100;
+    public bool SubmissionsEnabled { get; init; } = true;
+    public bool PreviewEnabled { get; init; }
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:DefaultConnection", "Host=127.0.0.1;Port=1;Database=eterna_test;Username=x;Password=x");
+        builder.UseSetting("Database:AutoInitializeInDevelopment", "false");
         builder.UseSetting("Contact:IpHashSecret", "web-test-secret");
+        builder.UseSetting("Contact:SubmissionsEnabled", SubmissionsEnabled.ToString());
+        builder.UseSetting("PreviewAccess:Enabled", PreviewEnabled.ToString());
+        if (PreviewEnabled)
+        {
+            builder.UseSetting("PreviewAccess:Username", "preview-test-user");
+            builder.UseSetting("PreviewAccess:Password", "preview-test-password");
+        }
         builder.UseSetting("Resend:ApiKey", "");
         builder.UseSetting("RateLimiting:ContactPermitLimit", ContactPermitLimit.ToString());
         builder.UseSetting("RateLimiting:ContactWindowMinutes", "10");
@@ -201,7 +211,12 @@ public sealed class ContactWebApplicationFactory : WebApplicationFactory<Program
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Port=1;Database=eterna_test;Username=x;Password=x",
+                ["Database:AutoInitializeInDevelopment"] = "false",
                 ["Contact:IpHashSecret"] = "web-test-secret",
+                ["Contact:SubmissionsEnabled"] = SubmissionsEnabled.ToString(),
+                ["PreviewAccess:Enabled"] = PreviewEnabled.ToString(),
+                ["PreviewAccess:Username"] = PreviewEnabled ? "preview-test-user" : "",
+                ["PreviewAccess:Password"] = PreviewEnabled ? "preview-test-password" : "",
                 ["Resend:ApiKey"] = "",
                 ["RateLimiting:ContactPermitLimit"] = ContactPermitLimit.ToString(),
                 ["RateLimiting:ContactWindowMinutes"] = "10",

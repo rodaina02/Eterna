@@ -51,7 +51,11 @@
                 <p class="lede">@ContactContent.IntakeLede</p>
             </div>
 
-            @if (isSuccess)
+            @if (!Model.SubmissionsEnabled)
+            {
+                <p class="lede">Contact submissions are unavailable during this private preview.</p>
+            }
+            else if (isSuccess)
             {
                 <div class="contact-success" role="status">
                     <p class="label">Received</p>

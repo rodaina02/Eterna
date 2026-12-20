@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Eterna.Application.Tests/Eterna.Application.Tests.csproj" />
+    <Project Path="tests/Eterna.Infrastructure.Tests/Eterna.Infrastructure.Tests.csproj" />
     <Project Path="tests/Eterna.Web.Tests/Eterna.Web.Tests.csproj" />
   </Folder>
 </Solution>

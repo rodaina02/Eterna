@@ -8,10 +8,12 @@ namespace Eterna.Web.Pages;
 public sealed class IndexModel : PageModel
 {
     private readonly IClientRepository _clients;
+    private readonly ILogger<IndexModel> _logger;
 
-    public IndexModel(IClientRepository clients)
+    public IndexModel(IClientRepository clients, ILogger<IndexModel> logger)
     {
         _clients = clients;
+        _logger = logger;
     }
 
     public HomePageViewModel Home { get; private set; } = new();
@@ -69,8 +71,15 @@ public sealed class IndexModel : PageModel
                 })
                 .ToList();
         }
-        catch
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                "Featured client lookup failed ({ExceptionType}). Falling back to static homepage work catalog.",
+                exception.GetType().Name);
             return HomeContent.KnownWork;
         }
     }
