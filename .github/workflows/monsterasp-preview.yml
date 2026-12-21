@@ -45,33 +45,7 @@ jobs:
 
       - name: Validate publish artifact
         shell: pwsh
-        run: |
-          $site = Join-Path $env:GITHUB_WORKSPACE 'artifacts/monsterasp-preview'
-          foreach ($relative in @('Eterna.Web.dll', 'Eterna.Web.deps.json', 'Eterna.Web.runtimeconfig.json', 'web.config', 'wwwroot/css/tokens.css', 'wwwroot/js/eterna.core.js')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $site $relative) -PathType Leaf)) {
-              throw "Publish artifact is missing $relative"
-            }
-          }
-          [xml]$webConfig = Get-Content -LiteralPath (Join-Path $site 'web.config') -Raw
-          $aspNetCore = $webConfig.configuration.'system.webServer'.aspNetCore
-          if ($aspNetCore.processPath -ne 'dotnet' -or $aspNetCore.arguments -ne '.\Eterna.Web.dll' -or $aspNetCore.hostingModel -ne 'inprocess') {
-            throw 'Generated IIS web.config does not match the expected framework-dependent in-process host.'
-          }
-          if ((Get-Content -LiteralPath (Join-Path $site 'Eterna.Web.runtimeconfig.json') -Raw) -notmatch 'Microsoft.AspNetCore.App') {
-            throw 'Publish artifact does not reference the ASP.NET Core shared framework.'
-          }
-          $forbidden = @(
-            'appsettings.Development.json', 'secrets.json', '.env', '.git',
-            'database', 'tests', 'integration'
-          )
-          foreach ($relative in $forbidden) {
-            if (Test-Path -LiteralPath (Join-Path $site $relative)) {
-              throw "Publish artifact contains forbidden path $relative"
-            }
-          }
-          if (Get-ChildItem -LiteralPath $site -Recurse -File -Include '*.pfx', '*.key', '*.pem', '*.crt' | Select-Object -First 1) {
-            throw 'Publish artifact contains certificate or key material.'
-          }
+        run: ./tests/integration/validate-monsterasp-publish.ps1 -Site (Join-Path $env:GITHUB_WORKSPACE 'artifacts/monsterasp-preview')
 
       - name: Check protected deployment settings before transfer
         shell: pwsh

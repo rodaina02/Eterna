@@ -1,0 +1,9 @@
+STARTING: no remote changes in this run.
+READY: approved SQL hashes and local tools verified; no remote changes yet.
+RESUME: no credential changes or application migration rerun will occur.
+RESUME_LOGIN_ATTEMPT: read-only migrator identity check.
+RESUME_LOGIN_VERIFIED: checking committed migration catalog.
+RESUME_PRECONDITIONS_VERIFIED: Data Protection migration is next.
+BOTH_MIGRATIONS_COMMITTED: inspect before retrying any later failure.
+APPLICATION_PERMISSIONS_COMMITTED: inspect before retrying any later failure.
+ALL_APPROVED_SQL_COMMITTED: final read-only catalog verification remains.
