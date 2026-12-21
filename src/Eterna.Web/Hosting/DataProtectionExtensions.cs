@@ -84,8 +84,6 @@ public static class DataProtectionExtensions
 internal sealed class DataProtectionCertificateLifecycleService(
     DataProtectionCertificateBundle certificateBundle) : IHostedService
 {
-    // Resolving the factory-registered singleton guarantees the root ServiceProvider
-    // tracks DataProtectionCertificateBundle and disposes all loaded certificates on shutdown.
     private readonly DataProtectionCertificateBundle _certificateBundle = certificateBundle;
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -94,5 +92,11 @@ internal sealed class DataProtectionCertificateLifecycleService(
         return Task.CompletedTask;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        // Host shutdown can finish before the root provider is disposed (notably in
+        // WebApplicationFactory). Release the private keys at the host boundary.
+        _certificateBundle.Dispose();
+        return Task.CompletedTask;
+    }
 }
