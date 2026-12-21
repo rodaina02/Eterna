@@ -82,7 +82,7 @@ public static class DataProtectionExtensions
 }
 
 internal sealed class DataProtectionCertificateLifecycleService(
-    DataProtectionCertificateBundle certificateBundle) : IHostedService
+    DataProtectionCertificateBundle certificateBundle) : IHostedService, IDisposable
 {
     private readonly DataProtectionCertificateBundle _certificateBundle = certificateBundle;
 
@@ -94,9 +94,10 @@ internal sealed class DataProtectionCertificateLifecycleService(
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        // Host shutdown can finish before the root provider is disposed (notably in
-        // WebApplicationFactory). Release the private keys at the host boundary.
         _certificateBundle.Dispose();
         return Task.CompletedTask;
     }
+
+    // Provider disposal also releases the bundle when StopAsync was not reached.
+    public void Dispose() => _certificateBundle.Dispose();
 }
