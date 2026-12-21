@@ -159,14 +159,42 @@ jobs:
           $headers = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pair)) }
           foreach ($path in @('/health/live', '/health/ready')) {
             $passed = $false
+            $lastStatus = 'none'
+            $lastCategory = 'no_response'
+            $lastTransport = 'none'
             for ($attempt = 1; $attempt -le 12; $attempt++) {
               try {
-                $response = Invoke-WebRequest -Uri ("https://eterna.runasp.net$path") -Headers $headers -TimeoutSec 5 -SkipHttpErrorCheck
-                if ([int]$response.StatusCode -eq 200) { $passed = $true; break }
+                $response = Invoke-WebRequest -Uri ("https://eterna.runasp.net$path") -Headers $headers -TimeoutSec 5 -SkipHttpErrorCheck -ErrorAction Stop
+                $status = [int]$response.StatusCode
+                $lastStatus = [string]$status
+                $lastTransport = 'none'
+                $lastCategory = switch ($status) {
+                  200 { 'healthy'; break }
+                  401 { 'authentication_rejected'; break }
+                  403 { 'forbidden_or_https_not_recognized'; break }
+                  { $_ -ge 300 -and $_ -lt 400 } { 'redirect'; break }
+                  { $_ -ge 500 } { 'server_error'; break }
+                  default { 'unexpected_http_status' }
+                }
+                if ($status -eq 200) { $passed = $true; break }
               }
-              catch { }
+              catch {
+                $lastStatus = 'none'
+                $lastCategory = 'transport_error'
+                $exception = $_.Exception
+                $root = $exception.GetBaseException()
+                $lastTransport = $exception.GetType().Name
+                if ($root -is [System.Net.Sockets.SocketException]) {
+                  $lastTransport += "/SocketError=$($root.SocketErrorCode)"
+                }
+                elseif ($root -is [System.Security.Authentication.AuthenticationException]) {
+                  $lastTransport += '/TlsAuthentication'
+                }
+              }
               if ($attempt -lt 12) { Start-Sleep -Seconds 5 }
             }
-            if (-not $passed) { throw "Authenticated $path did not return HTTP 200 within the bounded check." }
+            if (-not $passed) {
+              throw "Authenticated $path did not return HTTP 200 after 12 attempts. Last HTTP status: $lastStatus; category: $lastCategory; transport: $lastTransport."
+            }
             Write-Host "Authenticated $path returned HTTP 200."
           }
