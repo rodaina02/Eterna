@@ -50,7 +50,8 @@ public static class DataProtectionCertificateLoader
     public static DataProtectionCertificateBundle LoadAndValidate(
         EternaDataProtectionOptions options,
         bool isDevelopment,
-        DateTimeOffset? utcNow = null)
+        DateTimeOffset? utcNow = null,
+        Action<string>? importDiagnostic = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -104,7 +105,8 @@ public static class DataProtectionCertificateLoader
                     options.CertificatePassword,
                     label: "primary",
                     requireCurrentlyValid: true,
-                    now: now);
+                    now: now,
+                    importDiagnostic: importDiagnostic);
             }
 
             for (var i = 0; i < (options.PreviousCertificates?.Count ?? 0); i++)
@@ -134,7 +136,8 @@ public static class DataProtectionCertificateLoader
                     entry.CertificatePassword,
                     label: $"previous[{i}]",
                     requireCurrentlyValid: false,
-                    now: now);
+                    now: now,
+                    importDiagnostic: importDiagnostic);
 
                 previous.Add(previousCert);
             }
@@ -158,7 +161,8 @@ public static class DataProtectionCertificateLoader
         string? password,
         string label,
         bool requireCurrentlyValid,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Action<string>? importDiagnostic)
     {
         byte[] rawBytes;
         try
@@ -185,8 +189,10 @@ public static class DataProtectionCertificateLoader
                 password,
                 X509KeyStorageFlags.EphemeralKeySet);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            (importDiagnostic ?? Console.Error.WriteLine)(
+                $"DataProtection certificate import failed: stage=pkcs12_import; type={exception.GetType().Name}; hresult=0x{unchecked((uint)exception.HResult):X8}");
             throw new InvalidOperationException(
                 $"DataProtection {label} certificate could not be loaded.");
         }

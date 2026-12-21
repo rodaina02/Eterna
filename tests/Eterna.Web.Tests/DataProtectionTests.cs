@@ -51,12 +51,15 @@ public sealed class DataProtectionTests
             ]
         };
 
-        using var bundle = DataProtectionCertificateLoader.LoadAndValidate(options, isDevelopment: false);
+        var diagnostics = new List<string>();
+        using var bundle = DataProtectionCertificateLoader.LoadAndValidate(
+            options, isDevelopment: false, importDiagnostic: diagnostics.Add);
 
         Assert.NotNull(bundle.PrimaryCertificate);
         Assert.True(bundle.PrimaryCertificate!.HasPrivateKey);
         Assert.Single(bundle.PreviousCertificates);
         Assert.Equal(2, bundle.AllDecryptionCertificates.Count);
+        Assert.Empty(diagnostics);
     }
 
     [Fact]
@@ -106,13 +109,47 @@ public sealed class DataProtectionTests
             CertificatePassword = "wrong-password-secret-888"
         };
 
+        var diagnostics = new List<string>();
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            DataProtectionCertificateLoader.LoadAndValidate(options, isDevelopment: false));
+            DataProtectionCertificateLoader.LoadAndValidate(
+                options, isDevelopment: false, importDiagnostic: diagnostics.Add));
 
         Assert.Contains("could not be loaded", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("wrong-password-secret-888", exception.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(cert.Base64[..20], exception.ToString(), StringComparison.Ordinal);
         Assert.Null(exception.InnerException);
+        AssertSanitizedImportDiagnostic(Assert.Single(diagnostics), options.CertificatePassword!, cert.Base64);
+    }
+
+    [Fact]
+    public void CertificateLoader_rejects_corrupted_pfx_with_sanitized_import_diagnostic()
+    {
+        const string password = "synthetic-corrupt-pfx-password";
+        var corruptedBase64 = Convert.ToBase64String([0x01, 0x02, 0x03, 0x04]);
+        var options = new EternaDataProtectionOptions
+        {
+            ApplicationName = "Eterna.Web",
+            CertificateBase64 = corruptedBase64,
+            CertificatePassword = password
+        };
+
+        var diagnostics = new List<string>();
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            DataProtectionCertificateLoader.LoadAndValidate(
+                options, isDevelopment: false, importDiagnostic: diagnostics.Add));
+
+        Assert.Equal("DataProtection primary certificate could not be loaded.", exception.Message);
+        Assert.Null(exception.InnerException);
+        AssertSanitizedImportDiagnostic(Assert.Single(diagnostics), password, corruptedBase64);
+    }
+
+    private static void AssertSanitizedImportDiagnostic(string diagnostic, string password, string base64)
+    {
+        Assert.Matches(
+            @"^DataProtection certificate import failed: stage=pkcs12_import; type=[A-Za-z][A-Za-z0-9]*; hresult=0x[0-9A-F]{8}$",
+            diagnostic);
+        Assert.DoesNotContain(password, diagnostic, StringComparison.Ordinal);
+        Assert.DoesNotContain(base64, diagnostic, StringComparison.Ordinal);
     }
 
     [Fact]
