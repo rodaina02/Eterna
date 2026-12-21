@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Eterna.Web.Tests;
@@ -225,6 +226,7 @@ public sealed class DatabaseStartupTests
             AutoInitializeInDevelopment = false,
             PersistKeysToDatabaseInDevelopment = true,
             IncludeTestCertificateInDevelopment = true,
+            CaptureWarmupStartFailure = true,
             ConfigureTestServices = services =>
             {
                 services.Configure<KeyManagementOptions>(options =>
@@ -234,9 +236,17 @@ public sealed class DatabaseStartupTests
             }
         };
 
-        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
-        Assert.Contains("DataProtectionKeyContext", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("dotnet ef database update", exception.Message, StringComparison.Ordinal);
+        var observed = Record.Exception(() => factory.CreateClient());
+        var startupFailure = Assert.IsType<InvalidOperationException>(factory.WarmupStartFailure);
+        Assert.NotNull(observed);
+        if (!ReferenceEquals(observed, startupFailure))
+        {
+            var deferredHostFailure = Assert.IsType<ObjectDisposedException>(observed);
+            Assert.Equal("IServiceProvider", deferredHostFailure.ObjectName);
+            Assert.Contains("DeferredHost.StartAsync", deferredHostFailure.StackTrace, StringComparison.Ordinal);
+        }
+        Assert.Contains("DataProtectionKeyContext", startupFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("dotnet ef database update", startupFailure.Message, StringComparison.Ordinal);
         Assert.Equal(0, missingTableRepo.StoreCallCount);
     }
 
@@ -318,6 +328,8 @@ public sealed class DatabaseStartupTests
         public IDatabaseInitializer? DatabaseInitializer { get; init; }
         public Action<IServiceCollection>? ConfigureTestServices { get; init; }
         public InMemoryLogCollector? LogCollector { get; init; }
+        public bool CaptureWarmupStartFailure { get; init; }
+        public Exception? WarmupStartFailure { get; private set; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -389,8 +401,44 @@ public sealed class DatabaseStartupTests
                 }
 
                 ConfigureTestServices?.Invoke(services);
+
+                if (CaptureWarmupStartFailure)
+                {
+                    var descriptor = Assert.Single(services, service =>
+                        service.ServiceType == typeof(IHostedService)
+                        && service.ImplementationType?.Name == "DataProtectionKeyStoreWarmupHostedService");
+                    services[services.IndexOf(descriptor)] = ServiceDescriptor.Singleton<IHostedService>(provider =>
+                        new ObservedWarmupHostedService(
+                            (IHostedService)ActivatorUtilities.CreateInstance(provider, descriptor.ImplementationType!),
+                            exception => WarmupStartFailure = exception));
+                }
             });
         }
+    }
+
+    private sealed class ObservedWarmupHostedService(IHostedService inner, Action<Exception> capture)
+        : IHostedService, IDisposable, IAsyncDisposable
+    {
+        public async Task StartAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await inner.StartAsync(cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                capture(exception);
+                throw;
+            }
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => inner.StopAsync(cancellationToken);
+
+        public void Dispose() => (inner as IDisposable)?.Dispose();
+
+        public ValueTask DisposeAsync() => inner is IAsyncDisposable asyncDisposable
+            ? asyncDisposable.DisposeAsync()
+            : ValueTask.CompletedTask;
     }
 
     private sealed class InMemoryLogCollector : ILoggerProvider
