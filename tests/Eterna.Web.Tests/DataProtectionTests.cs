@@ -57,6 +57,19 @@ public sealed class DataProtectionTests
 
         Assert.NotNull(bundle.PrimaryCertificate);
         Assert.True(bundle.PrimaryCertificate!.HasPrivateKey);
+        using (var privateKey = bundle.PrimaryCertificate.GetRSAPrivateKey())
+        {
+            Assert.NotNull(privateKey);
+            if (OperatingSystem.IsWindows() && privateKey is RSACng cngKey)
+            {
+                Assert.True(cngKey.Key.IsEphemeral);
+            }
+
+            if (OperatingSystem.IsWindows() && privateKey is RSACryptoServiceProvider cspKey)
+            {
+                Assert.False(cspKey.PersistKeyInCsp);
+            }
+        }
         Assert.Single(bundle.PreviousCertificates);
         Assert.Equal(2, bundle.AllDecryptionCertificates.Count);
         Assert.Empty(diagnostics);

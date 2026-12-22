@@ -187,7 +187,7 @@ public static class DataProtectionCertificateLoader
             certificate = X509CertificateLoader.LoadPkcs12(
                 rawBytes,
                 password,
-                X509KeyStorageFlags.EphemeralKeySet);
+                X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
         }
         catch (Exception exception)
         {
