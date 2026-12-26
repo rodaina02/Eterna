@@ -68,9 +68,39 @@ public sealed class ProductionReadinessTests : IClassFixture<ContactWebApplicati
         Assert.DoesNotContain("/services/intelligent-ai-integration", html, StringComparison.Ordinal);
         Assert.DoesNotContain("/services/ai-agents-automation", html, StringComparison.Ordinal);
         Assert.Contains("eterna.hero.js", html, StringComparison.Ordinal);
-        Assert.Contains("eterna.scroll.js", html, StringComparison.Ordinal);
-        Assert.Contains("eterna.portfolio.js", html, StringComparison.Ordinal);
+        Assert.Contains("home-exhibition.js", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("eterna.scroll.js", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("eterna.portfolio.js", html, StringComparison.Ordinal);
         Assert.Contains("reehan.png", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Homepage_exhibition_uses_verified_catalog_and_keeps_protected_contact()
+    {
+        var client = _factory.CreateClient();
+        var html = await client.GetStringAsync("/");
+        foreach (var project in Eterna.Web.Content.WorkContent.Clients)
+        {
+            Assert.Contains($"/work#{project.Id}", html, StringComparison.Ordinal);
+        }
+        Assert.Contains("Project media coming soon", html, StringComparison.Ordinal);
+        Assert.Contains("Illustrative workflow", html, StringComparison.Ordinal);
+        Assert.Contains("data-e-controls", html, StringComparison.Ordinal);
+        Assert.Contains("name=\"__RequestVerificationToken\"", html, StringComparison.Ordinal);
+        Assert.Contains("action=\"/contact\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<video", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Project_media_requires_explicit_approval_and_video_poster()
+    {
+        var draft = new Eterna.Web.ViewModels.ProjectMediaViewModel { DesktopImage = "/private-draft.png" };
+        Assert.False(draft.HasPublishedMedia);
+        var approved = draft with { Publication = Eterna.Web.ViewModels.ProjectMediaPublication.Approved };
+        Assert.True(approved.HasPublishedMedia);
+        var video = approved with { DesktopImage = null, Video = "/clip.mp4" };
+        Assert.False(video.HasPublishedMedia);
+        Assert.True((video with { Poster = "/poster.png" }).HasPublishedMedia);
     }
 
     [Theory]

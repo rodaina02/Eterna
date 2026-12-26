@@ -6,6 +6,7 @@
 
 @section Styles {
     <link rel="stylesheet" href="~/css/pages/home.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/pages/home-exhibition.css" asp-append-version="true" />
 }
 
 @section Scripts {
@@ -14,8 +15,7 @@
     <script src="~/js/eterna.motion.js" asp-append-version="true" defer></script>
     <script src="~/js/eterna.system.js" asp-append-version="true" defer></script>
     <script src="~/js/eterna.hero.js" asp-append-version="true" defer></script>
-    <script src="~/js/eterna.scroll.js" asp-append-version="true" defer></script>
-    <script src="~/js/eterna.portfolio.js" asp-append-version="true" defer></script>
+    <script src="~/js/pages/home-exhibition.js" asp-append-version="true" defer></script>
     <script src="~/js/eterna.forms.js" asp-append-version="true" defer></script>
 }
 
@@ -40,7 +40,7 @@
 </div>
 
 <p class="eterna-chapter eterna-chapter--gutter" data-chapter aria-hidden="true">
-    <span data-chapter-now>01</span><span data-chapter-rest> / 14</span>
+    <span data-chapter-now>01</span><span data-chapter-rest> / 06</span>
 </p>
 
 <section class="home-hero section-black" aria-labelledby="hero-heading" data-motion-section data-surface="black" data-hero data-chapter-index="01" data-line-state="hidden" data-geo-scene="hidden">
@@ -52,345 +52,66 @@
                 <span class="home-hero__wipe home-hero__wipe--b" data-draw-b></span>
             </div>
             <partial name="Components/_BrandMark" model="@(new BrandMarkViewModel { Variant = "lime-on-black", CssClass = "home-hero__logo", Width = 2092, Height = 1281 })" />
+            <div class="e-sculpture" data-e-sculpture aria-hidden="true" hidden><div class="e-sculpture__object" data-e-object></div></div>
         </div>
-        <div class="home-hero__copy">
+        <aside id="hero-preview" class="peek" hidden aria-hidden="true"><small></small><div></div></aside><div class="home-hero__copy">
             <p class="label home-hero__meta" data-hero-meta>Software · AI · Systems</p>
             <h1 id="hero-heading" class="home-hero__title" data-hero-title>
-                <span class="home-hero__line"><span>Building</span></span>
-                <span class="home-hero__line"><span>Intelligent</span></span>
-                <span class="home-hero__line"><span>Legacies.</span></span>
+                <span class="home-hero__line"><span><button class="word" type="button" data-word="0" aria-controls="hero-preview" aria-expanded="false">Building</button></span></span>
+                <span class="home-hero__line"><span><button class="word" type="button" data-word="1" aria-controls="hero-preview" aria-expanded="false">Intelligent</button></span></span>
+                <span class="home-hero__line"><span><button class="word" type="button" data-word="2" aria-controls="hero-preview" aria-expanded="false">Legacies.</button></span></span>
             </h1>
             <p class="home-hero__lede" data-hero-lede>
-                Software, AI and intelligent systems designed to move businesses forward.
+                Software, digital products &amp; AI.
             </p>
-            <a class="home-hero__scroll" href="#statement" data-hero-scroll>Index</a>
+            <a class="home-hero__scroll" href="#work" data-hero-scroll>Explore work ↓</a>
         </div>
     </div>
+    <div class="e-controls" data-e-controls hidden role="group" aria-label="Rotate Eterna mark">
+        <span class="e-instruction">Drag to turn</span>
+        <button type="button" data-e-turn="-1" aria-label="Rotate E left">←</button>
+        <button type="button" data-e-turn="1" aria-label="Rotate E right">→</button>
+        <button type="button" data-e-reset>Reset</button>
+        <span class="sr-only" data-e-status aria-live="polite"></span>
+    </div>
+</section><section id="work" class="gallery" data-motion-section data-surface="black" data-chapter-index="02" data-geo-scene="hidden" data-line-state="hidden">
+<div class="curve" aria-hidden="true"></div>
+<h2>Selected <em>Work.</em></h2>
+<div class="client-list">@foreach (var project in Model.Home.FeaturedWork)
+    {
+        <partial name="Components/_ExhibitionProject" model="project" />
+    }</div>
+<a class="exhibition-link" href="/work">All projects →</a>
+<article class="study">
+<div class="caption"><div><small>Studio concept · E-commerce (illustrative)</small><h3>Objects in focus.</h3>One storefront, two ways to browse.</div><button type="button" class="launch" aria-haspopup="dialog">Expand study ↗</button></div>
+<div class="exhibit" data-concept-exhibit>
+<div class="window"><div class="bar">● ● ● <span>form / objects</span> +</div>
+<div class="store"><b>form /</b><span>Collection　 Journal　 Bag (0)</span><strong>Light<br>with form.</strong><u>Discover the object ↗</u></div></div>
+<div class="phone"><b>form /</b><i></i><strong>Soft geometry</strong><span>Table lamp　↗</span></div>
+</div></article>
+<dialog data-concept-dialog aria-label="Expanded storefront concept"><button type="button" class="close">Close ×</button><p>Studio concept · Storefront</p><div class="large"></div></dialog>
+</section>
+<section id="intelligence" class="gallery" data-motion-section data-surface="black" data-chapter-index="03" data-line-state="hidden" data-geo-scene="hidden">
+<h2>Intelligence,<br><em>made visible.</em></h2>
+<div class="demo">
+<div class="caption"><small>Illustrative workflow · Sample data</small><button type="button" id="step">Next step →</button></div>
+<div class="route"><button type="button" aria-current="step">Request</button><button type="button">Understand</button><button type="button">Human review</button><button type="button">Action</button></div>
+<div class="output" aria-live="polite"><small>Incoming request</small><h3>“Can I move my delivery to Friday?”</h3><p>A customer asks to change a delivery date.</p></div>
+</div></section>
+<section class="gallery studio" id="about" data-motion-section data-surface="black" data-chapter-index="04" data-line-state="hidden" data-geo-scene="hidden">
+<div><small>About Eterna</small><h2>Technology should <em>amplify</em> human potential.</h2><a class="exhibition-link" href="/about">About Eterna →</a></div>
+<img src="/images/editorial/editorial-human-phone.jpg" alt="A seated figure with a lime telephone" loading="lazy">
+</section>
+<section id="services" class="gallery studio" data-motion-section data-surface="black" data-chapter-index="05" data-line-state="hidden" data-geo-scene="hidden">
+<img src="/images/editorial/editorial-creative-office.png" alt="Design work in the studio" loading="lazy">
+<div><small>What we build</small><h2><a href="/services#software-systems">Software systems.</a><br><a href="/services#ai-integration">AI integration.</a><br><em><a href="/services#ai-agents">Agents &amp; automation.</a></em></h2><div class="exhibition-links"><a href="/technologies">Technologies →</a><a href="/industries">Explore contexts →</a></div></div>
+</section>
+<section id="contact" class="gallery" data-motion-section data-surface="black" data-chapter-index="06" data-line-state="hidden" data-geo-scene="hidden">
+<div class="last"><small>Start a project</small><h2>Build your<br>intelligent<br>legacy.</h2><a href="/contact">Start a conversation →</a></div>
+<img src="/images/editorial/editorial-identity-blur.png" alt="Eterna studio portrait" loading="lazy">
 </section>
 
-<section id="statement" class="home-statement section section-dark" aria-labelledby="statement-heading" data-motion-section data-surface="dark" data-statement data-chapter-index="02" data-line-state="emerge" data-geo-scene="statement">
-    <div class="container">
-        <p class="label">02 · Philosophy</p>
-        <h2 id="statement-heading" class="sr-only">Eterna statement</h2>
-        <p class="home-statement__display" data-motion-reveal data-statement-display>
-            <span data-statement-beat>Technology should not</span>
-            <span data-statement-beat>replace human potential.</span>
-            <span data-statement-beat>It should amplify it.</span>
-        </p>
-        <p class="lede home-statement__note" data-statement-note>
-            Eterna designs intelligent systems as tools that augment human capability, decision-making, creativity and control.
-        </p>
-    </div>
-</section>
-
-<section class="home-human section-lime" aria-labelledby="human-heading" data-motion-section data-surface="lime" data-human data-chapter-index="03" data-line-state="align" data-geo-scene="human">
-    <div class="home-human__stage">
-        <figure class="home-human__image" data-human-image>
-            <div class="editorial-frame editorial-frame--human" data-human-frame>
-                <img
-                    src="~/images/editorial/editorial-human-phone.jpg"
-                    alt="A person in a tailored jacket sits in a leather chair, holding a lime telephone and a coffee cup."
-                    width="1620"
-                    height="1086"
-                    loading="lazy"
-                    decoding="async" />
-            </div>
-            <figcaption class="artifact-label">
-                <span>SEC.03</span>
-                <span>Visual system</span>
-                <span>01 / 03</span>
-            </figcaption>
-        </figure>
-        <div class="home-human__copy" data-human-copy>
-            <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "03", Eyebrow = "Principle", Title = "Human-centric AI.", Id = "human-heading" })" />
-            <p class="lede">
-                Human + AI. Strategy + engineering. Intelligence + control.
-            </p>
-            <div class="home-human__index-wrap" data-human-index>
-                <span class="home-human__marker" data-human-marker aria-hidden="true"></span>
-                <ol class="home-human__index">
-                    @for (var i = 0; i < HomeContent.HumanIndex.Count; i++)
-                    {
-                        <li data-human-item class="@(i == 0 ? "is-active" : null)">
-                            <span class="label">@((i + 1).ToString("00"))</span>
-                            <span>@HomeContent.HumanIndex[i]</span>
-                        </li>
-                    }
-                </ol>
-            </div>
-        </div>
-    </div>
-</section>
-
-<section class="home-pillars section section-paper has-grain" aria-labelledby="pillars-heading" data-motion-section data-surface="paper" data-pillars data-chapter-index="04" data-line-state="branch" data-geo-scene="echo">
-    <div class="container">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "04", Eyebrow = "What we build", Title = "Three practices.", Id = "pillars-heading" })" />
-        <p class="home-pillars__origin" data-pillars-origin aria-hidden="true">Systems</p>
-        <p class="home-pillars__streams" aria-hidden="true">
-            <span data-pillars-stream>Software</span>
-            <span data-pillars-stream>Intelligence</span>
-            <span data-pillars-stream>Agents</span>
-        </p>
-        <div class="home-pillars__branches" aria-hidden="true" data-pillars-branches>
-            <span data-pillar-branch="1"></span>
-            <span data-pillar-branch="2"></span>
-            <span data-pillar-branch="3"></span>
-        </div>
-        <div class="home-pillars__list" data-motion-stagger>
-            @foreach (var pillar in HomeContent.Pillars)
-            {
-                <partial name="Components/_PillarBlock" model="@pillar" />
-            }
-        </div>
-    </div>
-</section>
-
-<section class="home-services section section--tight section-paper has-grain" aria-labelledby="services-heading" data-motion-section data-surface="paper" data-services data-chapter-index="05" data-line-state="flow" data-geo-scene="echo">
-    <div class="container home-services__stage">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "05", Eyebrow = "Capabilities", Title = "Services.", Id = "services-heading" })" />
-        <figure class="home-services__artifact" data-services-artifact>
-            <div class="editorial-frame editorial-frame--office" data-services-frame>
-                <img
-                    src="~/images/editorial/editorial-creative-office.png"
-                    alt="A person stands with a laptop in a studio in front of a moodboard."
-                    width="1022"
-                    height="1508"
-                    loading="lazy"
-                    decoding="async" />
-            </div>
-            <figcaption class="artifact-label">
-                <span>SEC.05</span>
-                <span>Think / Design</span>
-                <span>02 / 03</span>
-            </figcaption>
-            <span class="home-services__rule" data-services-rule aria-hidden="true"></span>
-        </figure>
-        <div class="home-services__list">
-            @foreach (var group in HomeContent.ServiceGroups)
-            {
-                var arch = group.Title switch
-                {
-                    "Software Systems" => new[] { "Web", "Mobile", "API", "Data", "Cloud" },
-                    "Intelligent AI Integration" => new[] { "Data", "Model", "Interface", "Automation" },
-                    _ => new[] { "Intent", "Agent", "Action", "Observation" }
-                };
-                <div class="home-services__item@(group.Title == HomeContent.ServiceGroups[0].Title ? " is-active" : "")" data-service-group>
-                    <p class="service-arch" aria-hidden="true" data-service-arch>
-                        @foreach (var node in arch)
-                        {
-                            <span>@node</span>
-                        }
-                    </p>
-                    <partial name="Components/_ServiceGroup" model="@((group.Title, group.Items))" />
-                    <partial name="Components/_TextLink" model="@((group.Title, group.Href, true))" />
-                </div>
-            }
-        </div>
-    </div>
-</section>
-
-<section class="home-why section section-black" aria-labelledby="why-heading" data-motion-section data-surface="black" data-why data-chapter-index="06" data-line-state="cross" data-geo-scene="echo">
-    <div class="container">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "06", Eyebrow = "Position", Title = "Why Eterna.", Id = "why-heading" })" />
-        <ol class="home-why__sequence" data-motion-stagger data-why-sequence>
-            @foreach (var reason in HomeContent.Reasons)
-            {
-                <li class="home-why__item@(reason.Index == "01" ? " is-active" : "")" data-why-item>
-                    <p class="label">@reason.Index</p>
-                    <h3 class="home-why__title">@reason.Title</h3>
-                    <p class="lede">@reason.Text</p>
-                </li>
-            }
-        </ol>
-    </div>
-</section>
-
-<section class="home-process section section-dark" aria-labelledby="process-heading" data-motion-section data-surface="dark" data-process data-chapter-index="07" data-line-state="route" data-geo-scene="echo">
-    <div class="container">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "07", Eyebrow = "Process", Title = "End-to-end technology for your digital journey.", Id = "process-heading" })" />
-        <div class="home-process__route" data-process-route aria-hidden="true">
-            <span class="home-process__spine" data-process-spine></span>
-            @foreach (var stage in HomeContent.Process)
-            {
-                if (!stage.IsContinuation)
-                {
-                    <span class="home-process__node" data-process-node="@stage.Index"></span>
-                }
-            }
-        </div>
-        <ol class="home-process__rail" data-motion-process>
-            @foreach (var stage in HomeContent.Process)
-            {
-                    <li class="home-process__stage@(stage.IsContinuation ? " home-process__stage--continue" : "")@(stage.Index == "01" ? " is-active" : "")" data-process-stage="@(stage.IsContinuation ? "continue" : "official")">
-                    <p class="label">@(stage.IsContinuation ? "Continue" : stage.Index)</p>
-                    <h3 class="home-process__title">@stage.Title</h3>
-                </li>
-            }
-        </ol>
-    </div>
-</section>
-
-<section class="home-tech section section-paper has-grain" aria-labelledby="tech-heading" data-motion-section data-surface="paper" data-tech data-chapter-index="08" data-line-state="branch" data-geo-scene="echo">
-    <div class="container home-tech__board">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "08", Eyebrow = "Stack", Title = "The ecosystem.", Id = "tech-heading" })" />
-        <p class="lede home-tech__note">Selected tools. Not every project uses every item.</p>
-        <p class="home-tech__counter" data-tech-counter aria-hidden="true">
-            <span data-tech-now>01</span> / @HomeContent.TechnologyClusters.Count.ToString("00")
-        </p>
-        <div class="home-tech__layout">
-            <ol class="home-tech__nav" data-tech-nav>
-                @for (var i = 0; i < HomeContent.TechnologyClusters.Count; i++)
-                {
-                    var cluster = HomeContent.TechnologyClusters[i];
-                    <li class="@(i == 0 ? "is-active" : null)" data-tech-cluster>
-                        <span class="label">@((i + 1).ToString("00"))</span>
-                        <span>@cluster.Title</span>
-                    </li>
-                }
-            </ol>
-            <div class="home-tech__stage" data-tech-stage>
-                @for (var i = 0; i < HomeContent.TechnologyClusters.Count; i++)
-                {
-                    var cluster = HomeContent.TechnologyClusters[i];
-                    <div class="home-tech__panel@(i == 0 ? " is-active" : "")" data-tech-panel>
-                        <h3 class="home-tech__panel-title">@cluster.Title</h3>
-                        <ul>
-                            @foreach (var item in cluster.Items)
-                            {
-                                <li>@item</li>
-                            }
-                        </ul>
-                    </div>
-                }
-            </div>
-        </div>
-        <div class="home-tech__core" data-tech-core aria-hidden="true"></div>
-    </div>
-</section>
-
-<section class="home-work section section-dark" aria-labelledby="work-heading" data-motion-section data-surface="dark" data-work data-chapter-index="09" data-line-state="frame" data-geo-scene="echo">
-    <div class="container">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "09", Eyebrow = "Portfolio", Title = "Selected work.", Id = "work-heading" })" />
-        <div class="home-work__viewport">
-            <div class="home-work__list" data-motion-stagger data-work-runway>
-                @foreach (var work in Model.Home.FeaturedWork)
-                {
-                    <partial name="Components/_WorkCard" model="@work" />
-                }
-            </div>
-        </div>
-        <partial name="Components/_TextLink" model="@(("All work", "/work", true))" />
-    </div>
-</section>
-
-<section class="home-industries section section-paper has-grain" aria-labelledby="industries-heading" data-motion-section data-surface="paper" data-industries data-chapter-index="10" data-line-state="cross" data-geo-scene="echo">
-    <div class="container">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "10", Eyebrow = "Contexts", Title = "Industries.", Id = "industries-heading" })" />
-        <p class="lede">We adapt systems to the context they operate in.</p>
-        <span class="home-industries__rule" data-industries-rule aria-hidden="true"></span>
-        <ul class="home-industries__field" data-industries-index>
-            @for (var i = 0; i < HomeContent.Industries.Count; i++)
-            {
-                <li data-industry class="@(i == 0 ? "is-active" : null)">@HomeContent.Industries[i]</li>
-            }
-        </ul>
-        <partial name="Components/_TextLink" model="@(("Explore contexts", "/industries", true))" />
-    </div>
-    <span class="home-industries__veil" data-industries-veil aria-hidden="true"></span>
-</section>
-
-<section class="home-control section section-black" aria-labelledby="control-heading" data-motion-section data-surface="black" data-control data-chapter-index="11" data-line-state="pause" data-geo-scene="echo">
-    <div class="home-control__track" data-control-track>
-        <div class="home-control__stage" data-control-stage>
-            <div class="container">
-                <header class="section-header">
-                    <div class="section-header__meta">
-                        <p class="section-index">11</p>
-                        <p class="section-eyebrow">Governance</p>
-                    </div>
-                    <h2 id="control-heading" class="section-header__title home-control__title">
-                        <span data-control-line>Intelligence</span>
-                        <span data-control-line>with control.</span>
-                    </h2>
-                </header>
-                <p class="lede home-control__lede" data-control-lede>
-                    Intelligence should remain understandable, reviewable and controllable.
-                </p>
-                <ul class="home-control__primary" data-control-primary>
-                    @foreach (var item in HomeContent.GovernancePrimary)
-                    {
-                        <li>@item</li>
-                    }
-                </ul>
-                <ul class="home-control__support" data-control-support>
-                    @foreach (var item in HomeContent.GovernanceSupporting)
-                    {
-                        <li>@item</li>
-                    }
-                </ul>
-            </div>
-        </div>
-    </div>
-</section>
-
-<section class="home-about section section-paper has-grain" aria-labelledby="about-heading" data-motion-section data-surface="paper" data-about data-chapter-index="12" data-line-state="resume" data-geo-scene="echo">
-    <figure class="home-about__scene" data-about-scene>
-        <img
-            src="~/images/editorial/editorial-identity-blur.png"
-            alt="A motion-blurred figure in a studio, with the Eterna mark and the words Building Intelligent Legacies."
-            width="1032"
-            height="1500"
-            loading="lazy"
-            decoding="async"
-            data-about-photo />
-        <figcaption class="artifact-label">
-            <span>SEC.12</span>
-            <span>Memory</span>
-            <span>03 / 03</span>
-        </figcaption>
-    </figure>
-    <div class="container home-about__grid">
-        <partial name="Components/_SectionHeader" model="@(new SectionHeaderViewModel { Index = "12", Eyebrow = "Studio", Title = "Who is Eterna.", Id = "about-heading" })" />
-        <div data-about-copy>
-            <p class="lede">
-                Eterna is a Software and AI Solutions company dedicated to building durable digital products and intelligent systems for modern enterprises.
-            </p>
-            <p class="body home-about__body">
-                The practice covers software engineering, AI integration, intelligent automation, and human-centered technology — systems that work alongside people.
-            </p>
-            <div class="home-about__lockup" data-about-lockup>
-                <partial name="Components/_BrandMark" model="@(new BrandMarkViewModel { Variant = "black-on-white", CssClass = "home-about__mark", Lazy = true })" />
-            </div>
-            <partial name="Components/_TextLink" model="@(("Explore Eterna", "/about", true))" />
-        </div>
-    </div>
-    <span class="home-about__veil" data-about-veil aria-hidden="true"></span>
-</section>
-
-<section class="home-cta section-lime" aria-labelledby="cta-heading" data-motion-section data-surface="lime" data-cta data-chapter-index="13" data-line-state="resolve" data-geo-scene="cta">
-    <div class="home-cta__track" data-cta-track>
-        <div class="container home-cta__canvas" data-cta-scene>
-            <div class="home-cta__statement">
-                <div class="home-cta__mark" data-cta-mark>
-                    <partial name="Components/_BrandMark" model="@(new BrandMarkViewModel { Variant = "dark-on-lime", CssClass = "home-cta__logo", Lazy = true, Width = 2092, Height = 1281 })" />
-                </div>
-                <h2 id="cta-heading" class="home-cta__title" data-cta-title>
-                    <span class="home-cta__line"><span data-cta-line>Build your</span></span>
-                    <span class="home-cta__line"><span data-cta-line>Intelligent</span></span>
-                    <span class="home-cta__line"><span data-cta-line>Legacy.</span></span>
-                </h2>
-                <p class="home-cta__resolve" data-cta-resolve>Building Intelligent Legacies</p>
-                <div class="home-cta__lockup" data-cta-lockup>
-                    <partial name="Components/_BrandMark" model="@(new BrandMarkViewModel { Variant = "dark-slogan-on-lime", CssClass = "home-cta__slogan", Lazy = true })" />
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="home-contact" role="region" aria-labelledby="contact-heading" data-contact data-surface="dark" data-chapter-index="13" data-line-state="resolve" data-geo-scene="cta">
-        <div class="home-contact__panel" data-contact-panel>
-            <div class="container">
-                <h2 id="contact-heading" class="sr-only">Start a conversation</h2>
-                <form class="home-contact__form" method="post" action="/contact" data-contact-form novalidate>
+<details class="home-contact gallery"><summary>Send a message here <span aria-hidden="true">+</span></summary><div class="home-contact__panel"><form class="home-contact__form" method="post" action="/contact" data-contact-form novalidate>
                 @Html.AntiForgeryToken()
                 <div class="field sr-only" aria-hidden="true">
                     <label class="field__label" for="cta-website">Website</label>
@@ -438,8 +159,4 @@
                     <p class="field__error" id="cta-message-error" hidden>Enter a message.</p>
                 </div>
                 <button class="btn home-contact__submit" type="submit" data-motion-cta>Start a conversation</button>
-            </form>
-            </div>
-        </div>
-    </div>
-</section>
+            </form></div></details>

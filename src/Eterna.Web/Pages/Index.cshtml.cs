@@ -64,6 +64,10 @@ public sealed class IndexModel : PageModel
                         Index = card.Index,
                         Href = card.Href,
                         Modifier = card.Modifier,
+                        ShortDescription = card.ShortDescription,
+                        WebsiteUrl = card.WebsiteUrl,
+                        ProjectStatus = card.ProjectStatus,
+                        Media = card.Media,
                         LogoSrc = card.LogoSrc,
                         LogoWidth = card.LogoWidth,
                         LogoHeight = card.LogoHeight

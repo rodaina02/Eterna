@@ -232,6 +232,10 @@ public static class WorkContent
             Index = (index + 1).ToString("00"),
             Href = $"/work#{project.Id}",
             Modifier = project.Modifier,
+            ShortDescription = project.IndexWork,
+            WebsiteUrl = project.WebsiteUrl,
+            ProjectStatus = project.Status,
+            Media = project.Media,
             LogoSrc = project.DarkLogo?.Src,
             LogoWidth = project.DarkLogo?.Width,
             LogoHeight = project.DarkLogo?.Height
@@ -253,6 +257,7 @@ public static class WorkContent
         public required string Modifier { get; init; }
         public string? WebsiteUrl { get; init; }
         public string? Status { get; init; }
+        public ProjectMediaViewModel Media { get; init; } = new();
         public WorkLogo? SectionLogo { get; init; }
         public WorkLogo? IndexLogo { get; init; }
         public WorkLogo? DarkLogo { get; init; }

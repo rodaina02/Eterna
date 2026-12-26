@@ -127,7 +127,8 @@ public sealed class TechnologiesIndustriesPageTests : IClassFixture<ContactWebAp
         Assert.DoesNotContain("/css/pages/technologies.css", html, StringComparison.Ordinal);
         Assert.DoesNotContain("/css/pages/industries.css", html, StringComparison.Ordinal);
         Assert.Contains("eterna.hero.js", html, StringComparison.Ordinal);
-        Assert.Contains("eterna.scroll.js", html, StringComparison.Ordinal);
+        Assert.Contains("home-exhibition.js", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("eterna.scroll.js", html, StringComparison.Ordinal);
     }
 
     [Fact]

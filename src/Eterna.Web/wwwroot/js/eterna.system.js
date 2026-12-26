@@ -4,7 +4,7 @@
     }
 
     const themes = ["dark", "black", "paper", "lime"];
-    const quietChapters = new Set(["01", "03", "04", "07", "09", "11", "12", "13"]);
+    const quietChapters = new Set(["01"]);
     const lineScale = {
         hidden: { stroke: 0, cross: 0, branch: 0, node: 0, opacity: 0 },
         emerge: { stroke: 0.2, cross: 0, branch: 0, node: 0, opacity: 0.28 },
@@ -108,7 +108,7 @@
             }
             chapter = value;
             const next = ending ? "ETERNA" : value;
-            const rest = ending ? " / END" : " / 14";
+            const rest = ending ? " / END" : " / 06";
 
             const apply = () => {
                 chapterNow.forEach((el) => {
