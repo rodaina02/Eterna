@@ -317,7 +317,7 @@ public sealed class HostingCompatibilityTests
     }
 
     [Fact]
-    public async Task Production_homepage_and_contact_fail_closed_when_proxy_is_untrusted()
+    public async Task Production_contact_fails_closed_when_proxy_is_untrusted()
     {
         await using var factory = new HostingWebApplicationFactory
         {
@@ -340,6 +340,17 @@ public sealed class HostingCompatibilityTests
             var response = await client.SendAsync(request);
             var body = await response.Content.ReadAsStringAsync();
 
+            // The homepage no longer issues a form token. In this legacy fixture
+            // preview/public-launch are both disabled, while contact still requires
+            // a secure transport to generate its antiforgery token.
+            if (path == "/")
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.DoesNotContain("name=\"__RequestVerificationToken\"", body, StringComparison.Ordinal);
+                Assert.False(response.Headers.TryGetValues("Set-Cookie", out var cookies)
+                    && cookies.Any(cookie => cookie.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal)));
+                continue;
+            }
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
             Assert.Contains("Something went wrong.", body, StringComparison.Ordinal);
             Assert.DoesNotContain("InvalidOperationException", body, StringComparison.Ordinal);
@@ -374,6 +385,14 @@ public sealed class HostingCompatibilityTests
 
             var response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            if (path == "/")
+            {
+                Assert.DoesNotContain("name=\"__RequestVerificationToken\"", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+                Assert.False(response.Headers.TryGetValues("Set-Cookie", out var cookies)
+                    && cookies.Any(cookie => cookie.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal)));
+                continue;
+            }
 
             var setCookies = response.Headers.GetValues("Set-Cookie").ToList();
             var antiforgeryCookie = Assert.Single(
@@ -609,8 +628,8 @@ public sealed class HostingCompatibilityTests
         var prodPostWithoutTokenResponse = await prodClient.SendAsync(prodPostWithoutToken);
         Assert.Equal(HttpStatusCode.NotFound, prodPostWithoutTokenResponse.StatusCode);
 
-        // Harvest a valid antiforgery cookie + token from GET / and verify POST /design-system still returns 404.
-        using var homeGet = new HttpRequestMessage(HttpMethod.Get, "/");
+        // Harvest a valid antiforgery cookie + token from the canonical intake.
+        using var homeGet = new HttpRequestMessage(HttpMethod.Get, "/contact");
         homeGet.Headers.Add("X-Forwarded-Proto", "https");
         homeGet.Headers.Add("X-Forwarded-For", "198.51.100.70");
         var homeResponse = await prodClient.SendAsync(homeGet);
