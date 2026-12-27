@@ -2,9 +2,21 @@
 @model PrivacyModel
 <section class="section section--loose placeholder creative-document" aria-labelledby="page-heading">
     <div class="container">
-        <p class="label">Internal placeholder</p>
         <h1 id="page-heading" class="display">Privacy</h1>
-        <p class="lede">Privacy information for Eterna will be published here.</p>
-        @* MUST contain reviewed privacy language before production contact collection. *@
+        @if (Model.EvaluationMode)
+        {
+            <p class="lede">This is a temporary website evaluation. Use fictional details only; the test form does not save or email requests. The production privacy notice is not yet available.</p>
+        }
+        else if (Model.ApprovedNotice is string notice)
+        {
+            @foreach (var paragraph in notice.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                <p class="lede">@paragraph</p>
+            }
+        }
+        else
+        {
+            <p class="lede">Privacy information for Eterna will be published here.</p>
+        }
     </div>
 </section>

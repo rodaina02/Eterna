@@ -24,6 +24,8 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(optio
 });
 
 builder.Services.AddEternaForwardedHeaders(builder.Configuration);
+PublicLaunchOptions.Validate(builder.Configuration, builder.Environment);
+builder.Services.Configure<PublicLaunchOptions>(builder.Configuration.GetSection(PublicLaunchOptions.SectionName));
 builder.Services.AddEternaPreviewAccess(builder.Configuration);
 
 var cookieSecurePolicy = builder.Environment.IsDevelopment()
@@ -106,7 +108,7 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = staticFileContext =>
     {
-        if (cacheStaticAssets)
+        if (cacheStaticAssets && staticFileContext.Context.Response.Headers.CacheControl != "no-store")
         {
             staticFileContext.Context.Response.Headers.CacheControl = "public,max-age=604800";
         }

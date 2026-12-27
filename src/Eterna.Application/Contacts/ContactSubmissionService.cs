@@ -71,7 +71,7 @@ public sealed class ContactSubmissionService : IContactSubmissionService
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Contact submission persistence failed.");
+            _logger.LogError("Contact submission persistence failed ({ExceptionType}).", exception.GetType().Name);
             return ContactSubmitResult.PersistenceFailed();
         }
 
@@ -104,9 +104,8 @@ public sealed class ContactSubmissionService : IContactSubmissionService
             catch (Exception exception)
             {
                 _logger.LogError(
-                    exception,
-                    "Failed to record notification failure for submission {SubmissionId}.",
-                    submission.Id);
+                    "Failed to record notification failure for submission {SubmissionId} ({ExceptionType}).",
+                    submission.Id, exception.GetType().Name);
             }
 
             return ContactSubmitResult.NotificationFailed(submission.Id);
@@ -124,9 +123,8 @@ public sealed class ContactSubmissionService : IContactSubmissionService
         catch (Exception exception)
         {
             _logger.LogError(
-                exception,
-                "Notification was sent but dispatch flags could not be updated for submission {SubmissionId}.",
-                submission.Id);
+                "Notification was sent but dispatch flags could not be updated for submission {SubmissionId} ({ExceptionType}).",
+                submission.Id, exception.GetType().Name);
         }
 
         if (_emailOptions.SendVisitorConfirmation)
@@ -163,7 +161,7 @@ public sealed class ContactSubmissionService : IContactSubmissionService
             }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "Contact submission persistence failed.");
+                _logger.LogError("Contact submission persistence failed ({ExceptionType}).", exception.GetType().Name);
             }
         }
 

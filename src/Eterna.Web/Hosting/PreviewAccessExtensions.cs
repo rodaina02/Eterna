@@ -46,6 +46,55 @@ public static class PreviewAccessExtensions
         return app.Use(async (context, next) =>
         {
             var settings = context.RequestServices.GetRequiredService<IOptions<PreviewAccessOptions>>().Value;
+            var launch = context.RequestServices.GetRequiredService<IOptions<PublicLaunchOptions>>().Value;
+            if (launch.AnonymousEnabled)
+            {
+                var path = context.Request.Path;
+                var publicPage = PublicLaunchOptions.IsPublicPage(path);
+                var publicAsset = PublicLaunchOptions.IsPublicAsset(path);
+                var publicUtility = path.Equals("/robots.txt", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/sitemap.xml", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/Error", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/StatusCode", StringComparison.OrdinalIgnoreCase);
+                var read = HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method);
+                var contactPost = HttpMethods.IsPost(context.Request.Method)
+                    && string.Equals(path.Value?.TrimEnd('/'), "/contact", StringComparison.OrdinalIgnoreCase);
+                if ((read && (publicPage || publicAsset || publicUtility)) || contactPost
+                    || (HttpMethods.IsPost(context.Request.Method) && (path == "/Error" || path == "/StatusCode")))
+                {
+                    if (!context.Request.IsHttps)
+                    {
+                        var origin = context.RequestServices.GetRequiredService<IConfiguration>()["Site:CanonicalBaseUrl"]!.TrimEnd('/');
+                        context.Response.Redirect(origin + context.Request.PathBase + path + context.Request.QueryString, permanent: true, preserveMethod: true);
+                        return;
+                    }
+                    if (launch.EvaluationEnabled || string.Equals(path.Value?.TrimEnd('/'), "/contact", StringComparison.OrdinalIgnoreCase))
+                        context.Response.Headers.CacheControl = "no-store";
+                    context.Response.OnStarting(() =>
+                    {
+                        if (launch.EvaluationEnabled || !publicPage || context.Response.StatusCode >= 400)
+                            context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow, noarchive";
+                        return Task.CompletedTask;
+                    });
+                    await next();
+                    return;
+                }
+                // Fail closed for unlisted routes; only known operational routes
+                // use the credential challenge. Unknown URLs receive a branded 404.
+                if (!path.StartsWithSegments("/health") && !path.StartsWithSegments("/design-system"))
+                {
+                    context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow, noarchive";
+                    context.Response.Headers.CacheControl = "no-store";
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    if (read)
+                    {
+                        context.Request.Path = "/StatusCode";
+                        context.Request.QueryString = new QueryString("?code=404");
+                        await next();
+                    }
+                    return;
+                }
+            }
             if (!settings.Enabled)
             {
                 await next();

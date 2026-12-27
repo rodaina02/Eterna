@@ -4,6 +4,8 @@
 @{
     var company = CompanyAccessor.Value;
     var isSuccess = string.Equals(Model.FormStatus, ContactFormStatuses.Success, StringComparison.Ordinal);
+    var isEvaluationSuccess = Model.EvaluationMode && Model.FormStatus == ContactFormStatuses.EvaluationSuccess;
+    var isNotificationDelayed = string.Equals(Model.FormStatus, ContactFormStatuses.NotificationDelayed, StringComparison.Ordinal);
     var isRateLimited = string.Equals(Model.FormStatus, ContactFormStatuses.RateLimited, StringComparison.Ordinal);
     var isServerError = string.Equals(Model.FormStatus, ContactFormStatuses.ServerError, StringComparison.Ordinal);
     var formInvalid = !ViewData.ModelState.IsValid;
@@ -49,21 +51,37 @@
                 <partial name="Components/_EditorialIndex" model="@(("02", "Start a project"))" />
                 <h2 id="intake-heading" class="contact-intake__title">Start a project</h2>
                 <p class="lede">@ContactContent.IntakeLede</p>
+                @if (Model.EvaluationMode)
+                {
+                    <p class="lede">Testing only. Use fictional details (for example, test@example.invalid). Requests are validated but not saved or emailed. Please do not enter real personal or project information.</p>
+                }
             </div>
 
             @if (!Model.SubmissionsEnabled)
             {
-                <p class="lede">Contact submissions are unavailable during this private preview.</p>
+                <p class="lede">Contact submissions are unavailable at the moment.</p>
             }
-            else if (isSuccess)
+            else if (isEvaluationSuccess)
+            {
+                <div class="contact-success" role="status">
+                    <p class="label">Evaluation only</p>
+                    <h2 class="contact-success__title">Test completed.</h2>
+                    <p class="lede">The request form test is complete. No request was saved or emailed.</p>
+                    <a class="arrow-link" href="/contact#start-a-project">Run another test</a>
+                </div>
+            }
+            else if (isSuccess || isNotificationDelayed)
             {
                 <div class="contact-success" role="status">
                     <p class="label">Received</p>
-                    <h2 class="contact-success__title">@ContactContent.SuccessTitle</h2>
-                    <p class="lede">@ContactContent.SuccessLede</p>
+                    <h2 class="contact-success__title">@(isNotificationDelayed ? "Request saved." : ContactContent.SuccessTitle)</h2>
+                    <p class="lede">@(isNotificationDelayed ? "Your request was saved, but email notification could not be completed. Please do not submit it again." : ContactContent.SuccessLede)</p>
                     <div class="contact-success__actions">
                         <a class="arrow-link" href="/">Back to home</a>
-                        <a class="arrow-link" href="/contact">Start another project</a>
+                        @if (!isNotificationDelayed)
+                        {
+                            <a class="arrow-link" href="/contact">Start another project</a>
+                        }
                     </div>
                 </div>
             }
@@ -100,7 +118,7 @@
                     </div>
 
                     <div class="field@(nameInvalid ? " is-invalid" : null)">
-                        <label class="field__label" for="contact-name">Name *</label>
+                        <label class="field__label" for="contact-name">Full name *</label>
                         <input
                             class="field__control"
                             id="contact-name"
@@ -117,7 +135,7 @@
                     </div>
 
                     <div class="field@(companyInvalid ? " is-invalid" : null)">
-                        <label class="field__label" for="contact-company">Company</label>
+                        <label class="field__label" for="contact-company">Company or organization (optional)</label>
                         <input
                             class="field__control"
                             id="contact-company"
@@ -149,7 +167,7 @@
                     </div>
 
                     <div class="field@(phoneInvalid ? " is-invalid" : null)">
-                        <label class="field__label" for="contact-phone">Phone</label>
+                        <label class="field__label" for="contact-phone">Phone (optional)</label>
                         <input
                             class="field__control"
                             id="contact-phone"
@@ -164,7 +182,7 @@
                     </div>
 
                     <div class="field@(serviceInvalid ? " is-invalid" : null)">
-                        <label class="field__label" for="contact-service">Service *</label>
+                        <label class="field__label" for="contact-service">Service of interest *</label>
                         <select
                             class="field__control"
                             id="contact-service"
@@ -190,7 +208,7 @@
                     </div>
 
                     <div class="field@(budgetInvalid ? " is-invalid" : null)">
-                        <label class="field__label" for="contact-budget">Budget</label>
+                        <label class="field__label" for="contact-budget">Budget range (optional)</label>
                         <input
                             class="field__control"
                             id="contact-budget"
@@ -205,7 +223,7 @@
                     </div>
 
                     <div class="field@(messageInvalid ? " is-invalid" : null)">
-                        <label class="field__label" for="contact-message">Message *</label>
+                        <label class="field__label" for="contact-message">Project description *</label>
                         <textarea
                             class="field__control"
                             id="contact-message"
@@ -218,9 +236,10 @@
                         <p class="field__error" id="contact-message-error">@(Model.FieldError("Message") ?? "Enter a message.")</p>
                     </div>
 
+                    <p class="lede">Please review our <a href="/privacy">privacy information</a> before submitting. Do not include confidential or sensitive information.</p>
                     <p class="sr-only" data-contact-live role="status" aria-live="polite"></p>
                     <button class="btn contact-form__submit" type="submit" data-contact-submit>
-                        Start a project
+                        @(Model.EvaluationMode ? "Test request" : "Start a project")
                     </button>
                 </form>
             }
@@ -252,6 +271,12 @@
                 <h2 id="direct-heading" class="contact-direct__title">Direct contact</h2>
                 <p class="lede">@ContactContent.DirectLede</p>
             </div>
+            @if (Model.EvaluationMode)
+            {
+                <p class="lede">Direct contact is not available during evaluation. Use the test form above with fictional details.</p>
+            }
+            else
+            {
             <ul class="contact-direct__list">
                 @if (!string.IsNullOrWhiteSpace(company.Email))
                 {
@@ -282,6 +307,7 @@
                     </li>
                 }
             </ul>
+            }
         </div>
     </section>
 

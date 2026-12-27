@@ -3,6 +3,7 @@ using Eterna.Application.Contacts;
 using Eterna.Application.Options;
 using Eterna.Web.Content;
 using Eterna.Web.Hosting;
+using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
@@ -16,34 +17,39 @@ public sealed class ContactIndexModel : PageModel
     private readonly IContactSubmissionService _submissions;
     private readonly ContactOptions _contactOptions;
 
-    public ContactIndexModel(IContactSubmissionService submissions, IOptions<ContactOptions> contactOptions)
+    private readonly IValidator<ContactFormRequest> _validator;
+    public ContactIndexModel(IContactSubmissionService submissions, IOptions<ContactOptions> contactOptions,
+        IOptions<PublicLaunchOptions> launch, IValidator<ContactFormRequest> validator)
     {
         _submissions = submissions;
         _contactOptions = contactOptions.Value;
+        EvaluationMode = launch.Value.EvaluationEnabled;
+        _validator = validator;
     }
 
-    public bool SubmissionsEnabled => _contactOptions.SubmissionsEnabled;
+    public bool EvaluationMode { get; }
+    public bool SubmissionsEnabled => EvaluationMode || _contactOptions.SubmissionsEnabled;
 
     [BindProperty]
-    public string Name { get; set; } = string.Empty;
+    public string? Name { get; set; }
 
     [BindProperty]
     public string? Company { get; set; }
 
     [BindProperty]
-    public string Email { get; set; } = string.Empty;
+    public string? Email { get; set; }
 
     [BindProperty]
     public string? Phone { get; set; }
 
     [BindProperty]
-    public string Service { get; set; } = string.Empty;
+    public string? Service { get; set; }
 
     [BindProperty]
     public string? Budget { get; set; }
 
     [BindProperty]
-    public string Message { get; set; } = string.Empty;
+    public string? Message { get; set; }
 
     [BindProperty]
     public string? Website { get; set; }
@@ -62,7 +68,13 @@ public sealed class ContactIndexModel : PageModel
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         ConfigurePage();
-        ModelState.Clear();
+        if (!SubmissionsEnabled)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+        // Keep binding errors rather than clearing them; domain validation below
+        // supplies the remaining field-specific messages.
+        if (!ModelState.IsValid)
+            return Page();
 
         var request = new ContactFormRequest
         {
@@ -75,6 +87,25 @@ public sealed class ContactIndexModel : PageModel
             Message = Message ?? string.Empty,
             Website = Website
         };
+
+        // Evaluation never persists or emails a visitor's input, even if submitted directly.
+        if (EvaluationMode)
+        {
+            var validation = await _validator.ValidateAsync(request, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(request.Website))
+            {
+                TempData[ContactFormStatuses.TempDataKey] = ContactFormStatuses.EvaluationSuccess;
+                return RedirectToPage("/Contact/Index");
+            }
+            if (!validation.IsValid)
+            {
+                foreach (var error in validation.Errors)
+                    ModelState.AddModelError(error.PropertyName, error.ErrorMessage);
+                return Page();
+            }
+            TempData[ContactFormStatuses.TempDataKey] = ContactFormStatuses.EvaluationSuccess;
+            return RedirectToPage("/Contact/Index");
+        }
 
         var result = await _submissions.SubmitAsync(
             request,
@@ -89,6 +120,9 @@ public sealed class ContactIndexModel : PageModel
                 return StatusCode(StatusCodes.Status503ServiceUnavailable);
             case ContactSubmitOutcome.Accepted:
                 TempData[ContactFormStatuses.TempDataKey] = ContactFormStatuses.Success;
+                return RedirectToPage("/Contact/Index");
+            case ContactSubmitOutcome.NotificationFailed:
+                TempData[ContactFormStatuses.TempDataKey] = ContactFormStatuses.NotificationDelayed;
                 return RedirectToPage("/Contact/Index");
 
             case ContactSubmitOutcome.ValidationFailed:

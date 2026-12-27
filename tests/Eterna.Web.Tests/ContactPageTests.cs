@@ -3,6 +3,12 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Eterna.Application.Abstractions;
+using Eterna.Application.Contacts;
+using Eterna.Web.Hosting;
 
 namespace Eterna.Web.Tests;
 
@@ -182,6 +188,36 @@ public sealed class ContactPageTests : IClassFixture<ContactWebApplicationFactor
         Assert.True(match.Success, "Antiforgery token was not emitted.");
         return match.Groups[1].Value;
     }
+
+    [Fact]
+    public async Task Evaluation_validates_synthetic_form_without_persistence_or_email()
+    {
+        await using var factory = new ContactWebApplicationFactory
+        {
+            PreviewEnabled = true, SubmissionsEnabled = false, EvaluationMode = true, ContactPermitLimit = 4
+        };
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var html = await client.GetStringAsync("/contact");
+        Assert.Contains("Testing only", html);
+        var fields = new Dictionary<string, string> {
+            ["__RequestVerificationToken"] = ExtractAntiforgery(html),
+            ["Name"] = "", ["Email"] = "invalid", ["Service"] = "Website", ["Message"] = "Synthetic test"
+        };
+        var invalid = await client.PostAsync("/contact", new FormUrlEncodedContent(fields));
+        Assert.Contains("Enter your name.", await invalid.Content.ReadAsStringAsync());
+        fields["Name"] = "Synthetic Tester";
+        fields["Email"] = "test@example.invalid";
+        var valid = await client.PostAsync("/contact", new FormUrlEncodedContent(fields));
+        Assert.Contains("No request was saved or emailed.", await valid.Content.ReadAsStringAsync());
+        fields["Website"] = "synthetic honeypot";
+        var bot = await client.PostAsync("/contact", new FormUrlEncodedContent(fields));
+        Assert.Contains("No request was saved or emailed.", await bot.Content.ReadAsStringAsync());
+        using var missing = await client.PostAsync("/contact", new FormUrlEncodedContent(new Dictionary<string,string>()));
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        var limited = await client.PostAsync("/contact", new FormUrlEncodedContent(fields));
+        Assert.Contains("Too many project submissions", await limited.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/health")).StatusCode);
+    }
 }
 
 public sealed class ContactWebApplicationFactory : WebApplicationFactory<Program>
@@ -189,6 +225,7 @@ public sealed class ContactWebApplicationFactory : WebApplicationFactory<Program
     public int ContactPermitLimit { get; init; } = 100;
     public bool SubmissionsEnabled { get; init; } = true;
     public bool PreviewEnabled { get; init; }
+    public bool EvaluationMode { get; init; }
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
@@ -223,5 +260,21 @@ public sealed class ContactWebApplicationFactory : WebApplicationFactory<Program
                 ["RateLimiting:GlobalPermitLimit"] = "1000"
             });
         });
+        if (EvaluationMode)
+        {
+            // Only the test host overrides bound options, after the separate Production startup gate test.
+            builder.ConfigureTestServices(services =>
+            {
+                services.PostConfigure<PublicLaunchOptions>(options => options.EvaluationEnabled = true);
+                services.RemoveAll<IContactSubmissionService>();
+                services.AddSingleton<IContactSubmissionService>(new RejectEvaluationPersistence());
+            });
+        }
+    }
+
+    private sealed class RejectEvaluationPersistence : IContactSubmissionService
+    {
+        public Task<ContactSubmitResult> SubmitAsync(ContactFormRequest request, ContactSubmitContext context, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Evaluation must never call the real submission service.");
     }
 }

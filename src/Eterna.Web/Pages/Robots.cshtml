@@ -3,6 +3,17 @@
 @{
     Layout = null;
 }User-agent: *
-Allow: /
+@if (Model.CrawlAllowed)
+{
+    <text>Allow: /
+Disallow: /health
+Disallow: /design-system
+Disallow: /Error
+Disallow: /StatusCode
 
-Sitemap: @Model.SitemapUrl
+Sitemap: @Model.SitemapUrl</text>
+}
+else
+{
+    <text>Disallow: /</text>
+}

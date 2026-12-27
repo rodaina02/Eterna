@@ -8,6 +8,11 @@ on:
         type: boolean
         required: true
         default: false
+      anonymous_evaluation:
+        description: Temporary noindex anonymous evaluation (no real contact storage or email)
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +47,20 @@ jobs:
 
       - name: Publish framework-dependent web application
         run: dotnet publish src/Eterna.Web/Eterna.Web.csproj --configuration Release --framework net10.0 --self-contained false --no-restore --output artifacts/monsterasp-preview
+
+      - name: Configure explicitly requested anonymous evaluation
+        if: inputs.anonymous_evaluation
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:GITHUB_WORKSPACE 'artifacts/monsterasp-preview/appsettings.Production.json'
+          $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+          $config.PublicLaunch.Enabled = $false
+          $config.PublicLaunch.EvaluationEnabled = $true
+          $config.PublicLaunch.ContactCollectionApproved = $false
+          $config.PreviewAccess.Enabled = $true
+          $config.Site = @{ CanonicalBaseUrl = 'https://eterna.runasp.net' }
+          $config.Contact = @{ SubmissionsEnabled = $false }
+          $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $path -Encoding utf8
 
       - name: Validate publish artifact
         shell: pwsh

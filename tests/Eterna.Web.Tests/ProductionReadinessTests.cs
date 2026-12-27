@@ -86,8 +86,8 @@ public sealed class ProductionReadinessTests : IClassFixture<ContactWebApplicati
         Assert.Contains("Project media coming soon", html, StringComparison.Ordinal);
         Assert.Contains("Illustrative workflow", html, StringComparison.Ordinal);
         Assert.Contains("data-e-controls", html, StringComparison.Ordinal);
-        Assert.Contains("name=\"__RequestVerificationToken\"", html, StringComparison.Ordinal);
-        Assert.Contains("action=\"/contact\"", html, StringComparison.Ordinal);
+        Assert.Contains("href=\"/contact\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("action=\"/contact\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<video", html, StringComparison.Ordinal);
     }
 
