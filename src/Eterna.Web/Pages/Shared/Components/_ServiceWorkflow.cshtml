@@ -1,0 +1,19 @@
+@model string
+@{
+    var isAgent = Model == "ai-agents";
+    var steps = isAgent
+        ? new[] { ("Request", "A defined task is received."), ("Understand", "The agent identifies the relevant information and permitted actions."), ("Review", "A human can review decisions that require approval."), ("Action", "The system performs only the authorized task.") }
+        : new[] { ("Input", "An existing product supplies the relevant input."), ("Understand", "Intelligence extracts useful context."), ("Review", "A person can validate the suggested response."), ("Output", "The result returns to the existing product.") };
+}
+<div class="creative-workflow" aria-label="Illustrative workflow">
+    <p class="label">Illustrative workflow</p>
+    <div class="creative-workflow__steps">
+        @for (var i = 0; i < steps.Length; i++)
+        {
+            <details name="@Model-workflow" open="@(i == 0 ? "open" : null)">
+                <summary>@steps[i].Item1</summary>
+                <p>@steps[i].Item2</p>
+            </details>
+        }
+    </div>
+</div>

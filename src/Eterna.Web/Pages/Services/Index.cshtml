@@ -74,6 +74,10 @@
                 </div>
                 <div class="services-practice__body">
                     <p class="lede services-practice__lede">@practice.Lede</p>
+                    @if (practice.Id == "ai-integration" || practice.Id == "ai-agents")
+                    {
+                        <partial name="Components/_ServiceWorkflow" model="practice.Id" />
+                    }
                     <ol class="services-caps" aria-label="@practice.Title capabilities">
                         @foreach (var capability in practice.Capabilities)
                         {

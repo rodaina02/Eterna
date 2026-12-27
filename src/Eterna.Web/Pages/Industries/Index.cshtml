@@ -53,11 +53,15 @@
                             <li>@point</li>
                         }
                     </ul>
-                    <ul class="industries-clients" aria-label="Portfolio context">
+                    <ul class="industries-clients creative-industry-clients" aria-label="Portfolio context">
                         @foreach (var client in clients)
                         {
                             <li>
                                 <a class="industries-clients__link" href="/work#@client.Id">
+                                    @if (client.DarkLogo is { } logo)
+                                    {
+                                        <img class="creative-industry-logo" src="@logo.Src" width="@logo.Width" height="@logo.Height" alt="" loading="lazy" decoding="async" />
+                                    }
                                     <span class="industries-clients__name">@client.Name</span>
                                     <span class="industries-clients__context">@client.IndexContext</span>
                                     @if (context.ShowClientStatus && !string.IsNullOrWhiteSpace(client.Status))

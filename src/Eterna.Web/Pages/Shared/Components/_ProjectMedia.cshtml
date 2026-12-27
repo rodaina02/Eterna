@@ -1,0 +1,28 @@
+@model WorkCardViewModel
+        @if (Model.Media.HasPublishedMedia)
+        {
+            <div class="project-media">
+                @if (Model.Media.DesktopImage is not null)
+                {
+                    <img src="@Model.Media.DesktopImage" alt="@Model.Client desktop product preview" loading="lazy" decoding="async" />
+                }
+                @if (Model.Media.MobileImage is not null)
+                {
+                    <img src="@Model.Media.MobileImage" alt="@Model.Client mobile product preview" loading="lazy" decoding="async" />
+                }
+                @if (Model.Media.Video is not null && Model.Media.Poster is not null)
+                {
+                    <video controls muted playsinline preload="none" poster="@Model.Media.Poster" aria-label="@Model.Client product recording">
+                        <source src="@Model.Media.Video" />
+                    </video>
+                }
+                @if (Model.Media.Credits is not null)
+                {
+                    <small>@Model.Media.Credits</small>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="project-placeholder">Project media coming soon · Desktop, mobile and motion previews will be added after asset review.</div>
+        }

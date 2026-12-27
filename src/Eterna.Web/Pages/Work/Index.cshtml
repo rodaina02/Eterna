@@ -37,39 +37,12 @@
                     }
                 </h2>
             </div>
-            <ol class="work-index__list" aria-label="Selected clients">
-                @foreach (var project in WorkContent.Clients)
+            <div class="work-index__list creative-project-index" aria-label="Selected clients">
+                @foreach (var project in WorkContent.ToWorkCards())
                 {
-                    <li class="work-index__item work-index__item--@project.Modifier" data-reveal-row>
-                        <a class="work-index__link" href="#@project.Id">
-                            <span class="label work-index__num">@project.Index</span>
-                            <span class="work-index__identity">
-                                @if (project.IndexLogo is { } indexLogo)
-                                {
-                                    <img
-                                        class="work-index__logo work-index__logo--@project.Modifier"
-                                        src="@indexLogo.Src"
-                                        alt="@project.Name"
-                                        width="@indexLogo.Width"
-                                        height="@indexLogo.Height"
-                                        loading="lazy"
-                                        decoding="async" />
-                                }
-                                else
-                                {
-                                    <span class="work-index__name">@project.Name</span>
-                                }
-                            </span>
-                            <span class="work-index__meta">
-                                <span class="work-index__context">@project.IndexContext</span>
-                                <span class="work-index__work">@project.IndexWork</span>
-                            </span>
-                            <span class="work-index__action">View project</span>
-                        </a>
-                        <hr class="rule" data-reveal-rule />
-                    </li>
+                    <partial name="Components/_ExhibitionProject" model="project" />
                 }
-            </ol>
+            </div>
         </div>
     </section>
 
@@ -108,8 +81,8 @@
                         </a>
                     }
                 </div>
-                <div class="work-project__mark" data-reveal-logo>
-                    @if (project.SectionLogo is { } sectionLogo)
+                <div class="work-project__mark creative-project-media" data-reveal-logo>
+                    @if (project.DarkLogo is { } sectionLogo)
                     {
                         <img
                             src="@sectionLogo.Src"
@@ -123,6 +96,7 @@
                     {
                         <p class="work-project__word" aria-hidden="true">@project.Name</p>
                     }
+                    <partial name="Components/_ProjectMedia" model="WorkContent.ToWorkCard(project, int.Parse(project.Index) - 1)" />
                 </div>
             </div>
         </section>
