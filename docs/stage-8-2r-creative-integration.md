@@ -1,6 +1,6 @@
 # Stage 8.2R — Mobile hero and site-wide creative integration
 
-**Status:** Local visual implementation approved by owner; private-preview release authorized. Hosted visual acceptance remains pending owner review. Stage 8.3 remains on hold.
+**Status:** Deployed and hosted verification completed within the browser/tooling limits below. Final hosted visual acceptance remains pending owner review. Stage 8.3 remains on hold.
 
 **Baseline:** local `monsterasp-preview` at `faf0669`, with pre-existing Stage 8.2 working-tree changes preserved; accepted hosted creative baseline `94a06311d01df008cc91c0ae30543c6d5dfe63fd` (MonsterASP run [#10](https://github.com/rodaina02/Eterna/actions/runs/51955550476)). Initial implementation was local only; release is based on the actual remote Stage 8.2 commit.
 
@@ -31,3 +31,11 @@
 ## Release validation
 
 - Solution build passed (0 warnings/errors); 62 targeted web tests passed, including ContactPageTests, TechnologiesIndustriesPageTests, ProductionReadinessTests and PreviewSafeguardTests. Prior Chrome evidence reviewed. No production configuration, migration or client media changes. Rollback reference: prior verified revision 94a06311d01df008cc91c0ae30543c6d5dfe63fd / run #10. Full tests are enforced by the established manual deployment workflow.
+
+## Private-preview release — 27 December 2026
+
+- Deployed application commit: `e090d81799a65d4314ee2e2d657087ba4b13de1e` on `monsterasp-preview`; [CI run #30](https://github.com/rodaina02/Eterna/actions/runs/52106182301) succeeded (restore/build/test/publish); [MonsterASP run #11](https://github.com/rodaina02/Eterna/actions/runs/52106324046) succeeded on the exact SHA, including publish validation, protected Web Deploy, and authenticated liveness/readiness. No migration or infrastructure/security configuration changes.
+- Hosted browser verified https://eterna.runasp.net/ in the existing authenticated session. At 393×852 the hero ends and Selected Work starts at 852px. At 360×640 the hero grows to approximately 701px; natural scrolling remains available. No horizontal page overflow. The constructed E, rotation button, drag, reset, headline preview, mobile menu, and Explore Work navigation worked; contrast/hero composition inspected in rendered mobile and 1440×900 desktop captures.
+- Hosted route checks: Work (six expandable records and six media placeholders, CUDDS anchor), Services (AI workflow Review disclosure), Technologies (intelligence jump), Industries, About, Contact, Privacy, Error and actual unknown-route recovery page. Shared dark theme and creative stylesheet confirmed on every inner route; no broken loaded images in mobile route checks. Contact displayed the private-preview submission-disabled notice at both widths; no submission was sent.
+- Hosted screenshots were captured and inspected in the browser activity (mobile hero, Selected Work, Work disclosure, short hero, desktop hero and Services). Browser captures were not exported to project files; no hosted video recorded. Physical touch/reduced-motion hosted emulation and unauthenticated direct HTTP probes were not available in this browser session; existing local touch/reduced-motion evidence and 62 targeted tests plus CI support those checks. Direct shell request timed out; authenticated browser and workflow health checks succeeded.
+- Git remote commit created against the deployed parent via GitHub connector because local .git writes were denied. Local working tree and QA artifacts remain intact; local HEAD remains faf0669 and should be reconciled safely before the next implementation stage. Stage 8.3 and public launch not started.
