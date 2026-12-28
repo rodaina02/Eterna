@@ -75,6 +75,9 @@ public sealed class ContactSubmissionService : IContactSubmissionService
             return ContactSubmitResult.PersistenceFailed();
         }
 
+        if (!_contactOptions.SendNotifications)
+            return ContactSubmitResult.Accepted(submission.Id);
+
         var notification = await _email.SendNotificationAsync(
             new ContactNotificationDto(
                 submission.Name,
