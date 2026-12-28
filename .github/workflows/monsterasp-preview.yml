@@ -8,6 +8,11 @@ on:
         type: boolean
         required: true
         default: false
+      database_test:
+        description: Store fictional evaluation requests without email
+        type: boolean
+        required: true
+        default: false
       anonymous_evaluation:
         description: Temporary noindex anonymous evaluation (no real contact storage or email)
         type: boolean
@@ -59,7 +64,8 @@ jobs:
           $config.PublicLaunch.ContactCollectionApproved = $false
           $config.PreviewAccess.Enabled = $true
           $config.Site = @{ CanonicalBaseUrl = 'https://eterna.runasp.net' }
-          $config.Contact = @{ SubmissionsEnabled = $false }
+          $config.PublicLaunch.EvaluationStorageEnabled = [bool]::Parse('${{ inputs.database_test }}') 
+          $config.Contact = @{ SubmissionsEnabled = [bool]::Parse('${{ inputs.database_test }}'); SendNotifications = $false }
           $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $path -Encoding utf8
 
       - name: Validate publish artifact
