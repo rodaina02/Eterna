@@ -9,6 +9,7 @@ public sealed class PublicLaunchOptions
     public const string SectionName = "PublicLaunch";
     public bool Enabled { get; set; }
     public bool EvaluationEnabled { get; set; }
+    public bool EvaluationStorageEnabled { get; set; }
     public bool AnonymousEnabled => Enabled || EvaluationEnabled;
     public string ApprovedPrivacyNotice { get; set; } = "";
     public bool ContactCollectionApproved { get; set; }
@@ -27,8 +28,11 @@ public sealed class PublicLaunchOptions
         if (launch.EvaluationEnabled)
         {
             if (launch.Enabled || launch.ContactCollectionApproved
-                || configuration.GetValue<bool>("Contact:SubmissionsEnabled"))
+                || (configuration.GetValue<bool>("Contact:SubmissionsEnabled") && !launch.EvaluationStorageEnabled))
                 throw new InvalidOperationException("Evaluation cannot enable production or real contact collection.");
+            if (launch.EvaluationStorageEnabled && (!configuration.GetValue<bool>("Contact:SubmissionsEnabled")
+                || configuration.GetValue("Contact:SendNotifications", true)))
+                throw new InvalidOperationException("Evaluation storage requires submissions enabled and notifications disabled.");
             return;
         }
         if (string.IsNullOrWhiteSpace(launch.ApprovedPrivacyNotice))
