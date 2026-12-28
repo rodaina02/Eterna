@@ -24,10 +24,12 @@ public sealed class ContactIndexModel : PageModel
         _submissions = submissions;
         _contactOptions = contactOptions.Value;
         EvaluationMode = launch.Value.EvaluationEnabled;
+        EvaluationStorage = EvaluationMode && launch.Value.EvaluationStorageEnabled;
         _validator = validator;
     }
 
     public bool EvaluationMode { get; }
+    public bool EvaluationStorage { get; }
     public bool SubmissionsEnabled => EvaluationMode || _contactOptions.SubmissionsEnabled;
 
     [BindProperty]
@@ -89,7 +91,7 @@ public sealed class ContactIndexModel : PageModel
         };
 
         // Evaluation never persists or emails a visitor's input, even if submitted directly.
-        if (EvaluationMode)
+        if (EvaluationMode && !EvaluationStorage)
         {
             var validation = await _validator.ValidateAsync(request, cancellationToken);
             if (!string.IsNullOrWhiteSpace(request.Website))
@@ -107,11 +109,19 @@ public sealed class ContactIndexModel : PageModel
             return RedirectToPage("/Contact/Index");
         }
 
+        if (EvaluationStorage && (!request.Email.EndsWith("@example.invalid", StringComparison.OrdinalIgnoreCase)
+            || !request.Name.StartsWith("Test ", StringComparison.OrdinalIgnoreCase)
+            || !request.Message.StartsWith("TEST ", StringComparison.OrdinalIgnoreCase)))
+        {
+            ModelState.AddModelError(string.Empty, "Use a Test name, an @example.invalid email and a message beginning TEST.");
+            return Page();
+        }
+
         var result = await _submissions.SubmitAsync(
             request,
             new ContactSubmitContext(
-                HttpContext.Connection.RemoteIpAddress?.ToString(),
-                Request.Headers.UserAgent.ToString()),
+                EvaluationStorage ? null : HttpContext.Connection.RemoteIpAddress?.ToString(),
+                EvaluationStorage ? null : Request.Headers.UserAgent.ToString()),
             cancellationToken);
 
         switch (result.Outcome)
