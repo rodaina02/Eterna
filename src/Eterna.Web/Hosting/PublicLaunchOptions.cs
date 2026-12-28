@@ -34,6 +34,14 @@ public sealed class PublicLaunchOptions
         if (string.IsNullOrWhiteSpace(launch.ApprovedPrivacyNotice))
             throw new InvalidOperationException("Public launch requires an approved privacy notice.");
 
+        if (configuration.GetValue<bool>("Contact:SubmissionsEnabled")
+            && !configuration.GetValue("Contact:SendNotifications", true))
+        {
+            if (!launch.ContactCollectionApproved)
+                throw new InvalidOperationException("Contact storage requires approval.");
+            return;
+        }
+
         if (configuration.GetValue<bool>("Contact:SubmissionsEnabled"))
         {
             var email = new EmailAddressAttribute();
