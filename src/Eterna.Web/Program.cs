@@ -7,6 +7,16 @@ using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Evaluation database testing has an explicit opt-in and never dispatches email.
+// Normalize effective intake options before startup validation and binding; hosted
+// environment variables left over from private preview must not conflict with this mode.
+if (builder.Configuration.GetValue<bool>("PublicLaunch:EvaluationEnabled")
+    && builder.Configuration.GetValue<bool>("PublicLaunch:EvaluationStorageEnabled"))
+{
+    builder.Configuration["Contact:SubmissionsEnabled"] = "true";
+    builder.Configuration["Contact:SendNotifications"] = "false";
+}
+
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Logging.AddDebug();
