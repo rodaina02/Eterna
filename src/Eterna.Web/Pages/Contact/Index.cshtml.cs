@@ -90,7 +90,7 @@ public sealed class ContactIndexModel : PageModel
             Website = Website
         };
 
-        // Evaluation never persists or emails a visitor's input, even if submitted directly.
+        // Ordinary evaluation validates without storing; the explicit database test stores fictional requests.
         if (EvaluationMode && !EvaluationStorage)
         {
             var validation = await _validator.ValidateAsync(request, cancellationToken);
@@ -108,6 +108,9 @@ public sealed class ContactIndexModel : PageModel
             TempData[ContactFormStatuses.TempDataKey] = ContactFormStatuses.EvaluationSuccess;
             return RedirectToPage("/Contact/Index");
         }
+
+        if (EvaluationStorage && !string.IsNullOrWhiteSpace(request.Website))
+            return BadRequest();
 
         if (EvaluationStorage && (!request.Email.EndsWith("@example.invalid", StringComparison.OrdinalIgnoreCase)
             || !request.Name.StartsWith("Test ", StringComparison.OrdinalIgnoreCase)
