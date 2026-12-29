@@ -51,9 +51,13 @@
                 <partial name="Components/_EditorialIndex" model="@(("02", "Start a project"))" />
                 <h2 id="intake-heading" class="contact-intake__title">Start a project</h2>
                 <p class="lede">@ContactContent.IntakeLede</p>
-                @if (Model.EvaluationMode)
+                @if (Model.EvaluationStorage)
                 {
-                    <p class="lede">Database test only. Use a name beginning Test, an @example.invalid email and a message beginning TEST. Requests are stored without email.</p>
+                    <p class="lede">Database test only. Use fictional details: a name beginning Test, an email ending @@example.invalid and a message beginning TEST. Requests are stored without email. Do not enter personal information.</p>
+                }
+                else if (Model.EvaluationMode)
+                {
+                    <p class="lede">Testing only. Use fictional details. Requests are validated but not saved or emailed.</p>
                 }
             </div>
 
@@ -75,7 +79,7 @@
                 <div class="contact-success" role="status">
                     <p class="label">Received</p>
                     <h2 class="contact-success__title">@(isNotificationDelayed ? "Request saved." : ContactContent.SuccessTitle)</h2>
-                    <p class="lede">@(isNotificationDelayed ? "Your request was saved, but email notification could not be completed. Please do not submit it again." : ContactContent.SuccessLede)</p>
+                    <p class="lede">@(isNotificationDelayed ? "Your request was saved, but email notification could not be completed. Please do not submit it again." : (Model.EvaluationStorage ? "Your fictional test request was saved to the database. No email was sent." : ContactContent.SuccessLede))</p>
                     <div class="contact-success__actions">
                         <a class="arrow-link" href="/">Back to home</a>
                         @if (!isNotificationDelayed)
