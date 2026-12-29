@@ -3,9 +3,13 @@
 <section class="section section--loose placeholder creative-document" aria-labelledby="page-heading">
     <div class="container">
         <h1 id="page-heading" class="display">Privacy</h1>
-        @if (Model.EvaluationMode)
+        @if (Model.EvaluationStorage)
         {
             <p class="lede">This is a temporary database test. Use fictional details only. Test requests are stored in PostgreSQL and no emails are sent. Do not enter personal information.</p>
+        }
+        else if (Model.EvaluationMode)
+        {
+            <p class="lede">This is a temporary website evaluation. Use fictional details only; requests are not saved or emailed.</p>
         }
         else if (Model.ApprovedNotice is string notice)
         {
