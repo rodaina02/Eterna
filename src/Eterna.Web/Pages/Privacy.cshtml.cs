@@ -8,6 +8,7 @@ public sealed class PrivacyModel(IOptions<PublicLaunchOptions> launch) : PageMod
 {
     public string? ApprovedNotice => launch.Value.Enabled ? launch.Value.ApprovedPrivacyNotice : null;
     public bool EvaluationMode => launch.Value.EvaluationEnabled;
+    public bool EvaluationStorage => EvaluationMode && launch.Value.EvaluationStorageEnabled;
     public void OnGet()
     {
         ViewData["Title"] = "Privacy — Eterna";
